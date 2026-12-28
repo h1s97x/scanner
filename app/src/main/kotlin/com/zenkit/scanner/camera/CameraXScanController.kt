@@ -1,0 +1,153 @@
+package com.zenkit.scanner.camera
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Size
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.zenkit.scanner.data.ZxingDecoder
+import com.zenkit.scanner.domain.ScanResult
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 基于 CameraX 的扫码引擎：Preview + ImageAnalysis 绑定到后置摄像头（无后置时回退前置）。
+ * 所有公开方法与 CameraX 回调在主线程执行；解码在单线程分析器上执行，命中后切回主线程通知。
+ */
+class CameraXScanController(
+    context: Context,
+    private val decoder: ZxingDecoder,
+    private val clock: () -> Long = { SystemClock.elapsedRealtime() },
+) : ScanCameraController {
+
+    override var listener: ScanCameraController.Listener? = null
+
+    private val appContext = context.applicationContext
+    private val mainExecutor = ContextCompat.getMainExecutor(appContext)
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
+    private val scanningEnabled = AtomicBoolean(true)
+
+    @Volatile
+    private var attached = false
+
+    @Volatile
+    private var torchRequested = false
+
+    private var lifecycleOwner: LifecycleOwner? = null
+    private var previewView: PreviewView? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
+    private var analysis: ImageAnalysis? = null
+
+    override fun attach(owner: LifecycleOwner, view: PreviewView) {
+        lifecycleOwner = owner
+        previewView = view
+        attached = true
+        view.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        view.scaleType = PreviewView.ScaleType.FILL_CENTER
+        val existing = cameraProvider
+        if (existing != null) {
+            bindCamera(existing)
+            return
+        }
+        val future = ProcessCameraProvider.getInstance(appContext)
+        future.addListener({
+            val provider = runCatching { future.get() }.getOrNull()
+            if (provider == null) {
+                listener?.onCameraUnavailable("相机服务初始化失败，请重启应用后重试")
+                return@addListener
+            }
+            cameraProvider = provider
+            if (attached && lifecycleOwner != null && previewView != null) bindCamera(provider)
+        }, mainExecutor)
+    }
+
+    override fun detach() {
+        attached = false
+        analysis?.clearAnalyzer()
+        val provider = cameraProvider
+        if (provider != null) runCatching { provider.unbindAll() }
+        camera = null
+        analysis = null
+        lifecycleOwner = null
+        previewView = null
+    }
+
+    override fun release() {
+        detach()
+        analysisExecutor.shutdown()
+        listener = null
+    }
+
+    override fun retry() {
+        val owner = lifecycleOwner ?: return
+        val view = previewView ?: return
+        attached = true
+        val provider = cameraProvider
+        if (provider != null) bindCamera(provider) else attach(owner, view)
+    }
+
+    override fun setTorch(enabled: Boolean) {
+        torchRequested = enabled
+        applyTorch(camera)
+    }
+
+    override fun setScanningEnabled(enabled: Boolean) {
+        scanningEnabled.set(enabled)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun bindCamera(provider: ProcessCameraProvider) {
+        val owner = lifecycleOwner ?: return
+        val view = previewView ?: return
+        try {
+            provider.unbindAll()
+            camera = null
+            analysis = null
+            val hasBack = provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA)
+            val hasFront = provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+            if (!hasBack && !hasFront) {
+                listener?.onCameraUnavailable("未检测到可用摄像头，可从相册选择图片识别")
+                return
+            }
+            val selector = if (hasBack) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+            val imageAnalysis = ImageAnalysis.Builder()
+                .setTargetResolution(Size(1280, 720))
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                .build()
+            val analyzer = CameraScanAnalyzer(
+                decoder = decoder,
+                enabled = { attached && scanningEnabled.get() && listener != null },
+                onResult = { result: ScanResult ->
+                    mainExecutor.execute {
+                        if (attached && scanningEnabled.get()) listener?.onBarcodeScanned(result)
+                    }
+                },
+                clock = clock,
+            )
+            imageAnalysis.setAnalyzer(analysisExecutor, analyzer)
+            val bound = provider.bindToLifecycle(owner, selector, preview, imageAnalysis)
+            camera = bound
+            analysis = imageAnalysis
+            applyTorch(bound)
+            listener?.onCameraBound(ScanCameraCapabilities(hasFlashUnit = bound.cameraInfo.hasFlashUnit()))
+        } catch (error: Exception) {
+            camera = null
+            analysis = null
+            listener?.onCameraUnavailable("无法打开相机：${error.message ?: "未知错误"}")
+        }
+    }
+
+    private fun applyTorch(target: Camera?) {
+        if (target == null || !target.cameraInfo.hasFlashUnit()) return
+        runCatching { target.cameraControl.enableTorch(torchRequested) }
+    }
+}

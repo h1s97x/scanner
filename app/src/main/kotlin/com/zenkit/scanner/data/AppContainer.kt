@@ -1,0 +1,11 @@
+package com.zenkit.scanner.data
+
+import android.content.Context
+
+/** 手动依赖注入容器。 */
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+
+    val zxingDecoder: ZxingDecoder by lazy { ZxingDecoder() }
+    val imageScanner: ImageScanner by lazy { AndroidImageScanner(appContext, zxingDecoder) }
+}
