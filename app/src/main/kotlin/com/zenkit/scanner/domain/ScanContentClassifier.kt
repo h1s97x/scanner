@@ -27,7 +27,6 @@ object ScanContentClassifier {
         if (upper.startsWith("MAILTO:") || emailPattern.matches(text)) return ScanContentType.EMAIL
         if (upper.startsWith("TEL:")) return ScanContentType.PHONE
         if (upper.startsWith("SMSTO:") || upper.startsWith("SMS:")) return ScanContentType.SMS
-        if (format == ScanFormat.WIFI) return ScanContentType.WIFI
         return ScanContentType.TEXT
     }
 }

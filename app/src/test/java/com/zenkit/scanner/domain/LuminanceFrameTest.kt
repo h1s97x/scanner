@@ -58,7 +58,11 @@ class LuminanceFrameTest {
         assertEquals(listOf(12, 13, 22, 23), half.values())
 
         val full = source.centerSquare(1f)
-        assertTrue(full === source)
+        assertEquals(4, full.width)
+        assertEquals(4, full.height)
+        assertEquals(listOf(1, 2, 3, 4, 11, 12, 13, 14, 21, 22, 23, 24, 31, 32, 33, 34), full.values())
+        val square = frame(3, 3, IntArray(9) { it })
+        assertTrue(square.centerSquare(1f) === square)
         assertFailsWith<IllegalArgumentException> { source.centerCrop(0f) }
         assertFailsWith<IllegalArgumentException> { source.centerCrop(1.1f) }
     }
@@ -71,14 +75,16 @@ class LuminanceFrameTest {
         assertEquals(3, cropped.width)
         assertEquals(2, cropped.height)
         // x=1..3, y=1..2
-        assertEquals(listOf(7, 8, 9, 17, 18, 19), cropped.values())
+        assertEquals(listOf(7, 8, 9, 13, 14, 15), cropped.values())
     }
 
     @Test
     fun copiesYPlaneWithRowAndPixelStride() {
-        // 2x2 有效像素，rowStride=4，pixelStride=2
-        val buffer = ByteBuffer.wrap(byteArrayOf(10, 0, 20, 0, 99, 99, 99, 99, 30, 0, 40, 0))
-        val plane = LuminanceFrame.fromPlane(buffer, width = 2, height = 2, rowStride = 4, pixelStride = 2)
+        // 2x2 有效像素，rowStride=6（每行尾部 2 字节填充），pixelStride=2
+        val buffer = ByteBuffer.wrap(
+            byteArrayOf(10, 0, 20, 0, 99, 99, 30, 0, 40, 0, 99, 99),
+        )
+        val plane = LuminanceFrame.fromPlane(buffer, width = 2, height = 2, rowStride = 6, pixelStride = 2)
         assertEquals(2, plane.width)
         assertEquals(2, plane.height)
         assertContentEquals(byteArrayOf(10, 20, 30, 40), plane.data)
