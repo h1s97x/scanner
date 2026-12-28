@@ -4,7 +4,7 @@ All notable changes to ZenKit Scanner will be documented in this file.
 
 The format is based on Keep a Changelog.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-28
 
 ### Added
 
