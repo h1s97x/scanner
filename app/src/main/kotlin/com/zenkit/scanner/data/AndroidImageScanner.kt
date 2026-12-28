@@ -24,9 +24,9 @@ class AndroidImageScanner(
 
     private val appContext = context.applicationContext
 
-    override suspend fun scan(uri: Uri): ImageScanOutcome = withContext(Dispatchers.IO) {
+    override suspend fun scan(uri: String): ImageScanOutcome = withContext(Dispatchers.IO) {
         try {
-            val bitmap = decodeBitmap(uri)
+            val bitmap = decodeBitmap(Uri.parse(uri))
                 ?: return@withContext ImageScanOutcome.Failed("无法读取所选图片，请更换一张重试")
             try {
                 val result = decodeWithRotations(bitmap)

@@ -1,0 +1,278 @@
+package com.zenkit.scanner.ui
+
+import androidx.camera.view.PreviewView
+import androidx.lifecycle.LifecycleOwner
+import com.zenkit.scanner.camera.ScanCameraCapabilities
+import com.zenkit.scanner.camera.ScanCameraController
+import com.zenkit.scanner.data.ImageScanOutcome
+import com.zenkit.scanner.data.ImageScanner
+import com.zenkit.scanner.domain.ScanFormat
+import com.zenkit.scanner.domain.ScanResult
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private class FakeCameraController : ScanCameraController {
+    override var listener: ScanCameraController.Listener? = null
+    val calls = mutableListOf<String>()
+
+    override fun attach(owner: LifecycleOwner, view: PreviewView) {
+        calls += "attach"
+    }
+
+    override fun detach() {
+        calls += "detach"
+    }
+
+    override fun retry() {
+        calls += "retry"
+    }
+
+    override fun setTorch(enabled: Boolean) {
+        calls += "setTorch:$enabled"
+    }
+
+    override fun setScanningEnabled(enabled: Boolean) {
+        calls += "setScanningEnabled:$enabled"
+    }
+
+    override fun release() {
+        calls += "release"
+        listener = null
+    }
+}
+
+private class FakeImageScanner : ImageScanner {
+    val sources = mutableListOf<String>()
+    var outcome: ImageScanOutcome = ImageScanOutcome.NotFound
+    var gate: CompletableDeferred<ImageScanOutcome>? = null
+    var error: Throwable? = null
+
+    override suspend fun scan(uri: String): ImageScanOutcome {
+        sources += uri
+        gate?.let { return it.await() }
+        error?.let { throw it }
+        return outcome
+    }
+}
+
+class ScannerViewModelTest {
+
+    private val controller = FakeCameraController()
+    private val scanner = FakeImageScanner()
+
+    private fun newViewModel() = ScannerViewModel(
+        controller = controller,
+        imageScanner = scanner,
+        scope = CoroutineScope(Dispatchers.Unconfined),
+    )
+
+    private fun bindCamera(hasFlashUnit: Boolean = true) {
+        controller.listener?.onCameraBound(ScanCameraCapabilities(hasFlashUnit = hasFlashUnit))
+    }
+
+    @Test
+    fun initialStateRegistersListener() {
+        val viewModel = newViewModel()
+        val state = viewModel.state.value
+
+        assertNull(state.result)
+        assertFalse(state.torchOn)
+        assertFalse(state.hasFlashUnit)
+        assertFalse(state.cameraReady)
+        assertNull(state.cameraError)
+        assertFalse(state.scanningImage)
+        assertNull(state.message)
+        assertTrue(controller.listener === viewModel)
+    }
+
+    @Test
+    fun cameraBoundReportsFlashCapability() {
+        val viewModel = newViewModel()
+
+        bindCamera(hasFlashUnit = true)
+        assertTrue(viewModel.state.value.cameraReady)
+        assertTrue(viewModel.state.value.hasFlashUnit)
+        assertNull(viewModel.state.value.cameraError)
+
+        bindCamera(hasFlashUnit = false)
+        assertFalse(viewModel.state.value.hasFlashUnit)
+    }
+
+    @Test
+    fun torchTogglesOnlyWhenReadyWithFlash() {
+        val viewModel = newViewModel()
+        controller.calls.clear()
+
+        // 尚未绑定相机
+        viewModel.toggleTorch()
+        assertFalse(viewModel.state.value.torchOn)
+        assertTrue(controller.calls.isEmpty())
+
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        assertTrue(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:true"), controller.calls)
+
+        viewModel.toggleTorch()
+        assertFalse(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:true", "setTorch:false"), controller.calls)
+
+        // 无闪光灯设备忽略开关
+        controller.calls.clear()
+        bindCamera(hasFlashUnit = false)
+        viewModel.toggleTorch()
+        assertFalse(viewModel.state.value.torchOn)
+        assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun barcodeScanShowsResultStopsScanningAndTurnsOffTorch() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.calls.clear()
+
+        val result = ScanResult("https://example.com/scan", ScanFormat.QR_CODE)
+        controller.listener!!.onBarcodeScanned(result)
+
+        val state = viewModel.state.value
+        assertEquals(result, state.result)
+        assertFalse(state.torchOn)
+        assertEquals(listOf("setTorch:false", "setScanningEnabled:false"), controller.calls)
+
+        // 结果展示中忽略后续重复扫描
+        controller.calls.clear()
+        controller.listener!!.onBarcodeScanned(ScanResult("other", ScanFormat.CODE_128))
+        assertEquals(result, viewModel.state.value.result)
+        assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun closeResultResumesScanning() {
+        val viewModel = newViewModel()
+        bindCamera()
+        controller.listener!!.onBarcodeScanned(ScanResult("hello", ScanFormat.QR_CODE))
+        controller.calls.clear()
+
+        viewModel.closeResult()
+        assertNull(viewModel.state.value.result)
+        assertEquals(listOf("setScanningEnabled:true"), controller.calls)
+
+        // 无结果时重复关闭不产生副作用
+        controller.calls.clear()
+        viewModel.closeResult()
+        assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun cameraUnavailableShowsErrorAndRetryClearsIt() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+
+        controller.listener!!.onCameraUnavailable("无法打开相机：设备被占用")
+        val failed = viewModel.state.value
+        assertFalse(failed.cameraReady)
+        assertFalse(failed.hasFlashUnit)
+        assertFalse(failed.torchOn)
+        assertEquals("无法打开相机：设备被占用", failed.cameraError)
+
+        controller.calls.clear()
+        viewModel.retryCamera()
+        assertEquals("retry", controller.calls.single())
+        assertNull(viewModel.state.value.cameraError)
+        assertFalse(viewModel.state.value.cameraReady)
+    }
+
+    @Test
+    fun scanImageFoundShowsResultAndStopsLiveScanning() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.calls.clear()
+        val result = ScanResult("https://example.com/from-album", ScanFormat.QR_CODE)
+        scanner.outcome = ImageScanOutcome.Found(result)
+
+        viewModel.scanImage("content://media/picker/1")
+
+        assertEquals(listOf("content://media/picker/1"), scanner.sources)
+        assertEquals(result, viewModel.state.value.result)
+        assertFalse(viewModel.state.value.scanningImage)
+        assertFalse(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:false", "setScanningEnabled:false"), controller.calls)
+    }
+
+    @Test
+    fun scanImageNotFoundAndFailedSurfaceMessages() {
+        val viewModel = newViewModel()
+
+        scanner.outcome = ImageScanOutcome.NotFound
+        viewModel.scanImage("content://media/picker/2")
+        assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.scanningImage)
+        assertEquals("未在图片中识别到二维码或条形码", viewModel.state.value.message)
+
+        viewModel.consumeMessage()
+        scanner.outcome = ImageScanOutcome.Failed("无法读取所选图片，请更换一张重试")
+        viewModel.scanImage("content://media/picker/3")
+        assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.scanningImage)
+        assertEquals("无法读取所选图片，请更换一张重试", viewModel.state.value.message)
+    }
+
+    @Test
+    fun scanImageExceptionBecomesGenericFailureMessage() {
+        val viewModel = newViewModel()
+        scanner.error = IllegalStateException("boom")
+
+        viewModel.scanImage("content://media/picker/4")
+
+        assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.scanningImage)
+        assertEquals("图片识别失败，请更换一张重试", viewModel.state.value.message)
+    }
+
+    @Test
+    fun scanImageShowsLoadingAndIgnoresConcurrentRequests() {
+        val viewModel = newViewModel()
+        val gate = CompletableDeferred<ImageScanOutcome>()
+        scanner.gate = gate
+
+        viewModel.scanImage("content://media/picker/5")
+        assertTrue(viewModel.state.value.scanningImage)
+
+        // 识别进行中忽略第二次请求与实时扫码回调
+        viewModel.scanImage("content://media/picker/6")
+        controller.listener!!.onBarcodeScanned(ScanResult("live", ScanFormat.QR_CODE))
+        assertEquals(listOf("content://media/picker/5"), scanner.sources)
+        assertNull(viewModel.state.value.result)
+
+        val result = ScanResult("album-only", ScanFormat.CODE_128)
+        gate.complete(ImageScanOutcome.Found(result))
+        assertFalse(viewModel.state.value.scanningImage)
+        assertEquals(result, viewModel.state.value.result)
+
+        // 已有结果时忽略新的相册识别请求
+        viewModel.scanImage("content://media/picker/7")
+        assertEquals(1, scanner.sources.size)
+    }
+
+    @Test
+    fun messagesCanBeNotifiedAndConsumed() {
+        val viewModel = newViewModel()
+
+        viewModel.notify("已复制到剪贴板")
+        assertEquals("已复制到剪贴板", viewModel.state.value.message)
+        assertNotNull(viewModel.state.value.message)
+
+        viewModel.consumeMessage()
+        assertNull(viewModel.state.value.message)
+    }
+}
