@@ -4,7 +4,7 @@
 
 ## 图标
 
-- [ ] ZenKit 图标包补充 `scanner` 后，将占位自适应图标替换为正式图标（`mipmap-anydpi-v26` 与 drawable 前景 / 背景）。
+- [x] 已接入 ZenKit v2 图标包 `scanner` 正式图标（松针绿 #4E9A3A，取景四角 + 扫描横线）：432×432 自适应前景 / 背景 PNG + 五档密度传统图标兜底 + `mipmap-anydpi-v26` 自适应配置。图标包未提供 monochrome 层，未接入 API 33+ 主题图标。
 
 ## 扫码体验
 

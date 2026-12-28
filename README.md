@@ -14,7 +14,7 @@
 - **内容分类**：网页链接、Wi-Fi 配置（`WIFI:` 前缀）、联系人（`BEGIN:VCARD`）、邮箱（`MAILTO:` 或邮箱格式）、电话（`TEL:`）、短信（`SMSTO:` / `SMS:`）、普通文本；非网页链接不提供「打开链接」。
 - **权限引导**：首次启动展示说明页并申请 `CAMERA` 权限；拒绝后按钮变为「重新授权」并引导前往系统设置；从系统设置返回前台自动复查权限；未授权时也可直接从相册选图。
 - **主题与视觉**：基于 `zenkit-common` 的 `ZenKitTheme` 扩展 `ScannerPalette` / `ScannerShapes` / `ScannerTypography`，强调橙与浅 / 深两套色板映射到 Material 3 `ColorScheme`，界面深浅色跟随系统；取景页固定深色以突出预览画面；图标全部自绘（`ScannerIcons`），不引入 material-icons。
-- **应用图标**：当前为简洁的占位自适应图标（深色底 + 橙色扫描框与横线），待 ZenKit 图标包补充 `scanner` 后替换。
+- **应用图标**：已接入 ZenKit v2 图标包 `scanner`（松针绿 #4E9A3A，取景四角 + 扫描横线）：432×432 自适应前景 / 背景 PNG（`mipmap-xxxhdpi`）+ 五档密度传统 `ic_launcher.png` / `ic_launcher_round.png` 兜底 + `mipmap-anydpi-v26` 自适应配置，Manifest 使用 `@mipmap/ic_launcher` / `@mipmap/ic_launcher_round`；图标包未提供 monochrome 单色层，未接入 API 33+ 主题图标。
 
 ## 技术栈
 
@@ -43,8 +43,9 @@ app/src/main/kotlin/com/zenkit/scanner/
   MainActivity.kt / ScannerApplication.kt
 app/src/main/res/
   values/strings.xml、values/themes.xml
-  drawable/ic_launcher_background.xml、ic_launcher_foreground.xml（占位图标）
-  mipmap-anydpi-v26/ic_launcher.xml、ic_launcher_round.xml（Adaptive Icon）
+  mipmap-xxxhdpi/ic_launcher_background.png、ic_launcher_foreground.png（ZenKit v2 自适应前景 / 背景层，432×432）
+  mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png、ic_launcher_round.png（五档密度传统图标兜底）
+  mipmap-anydpi-v26/ic_launcher.xml、ic_launcher_round.xml（Adaptive Icon，引用 @mipmap 前景 / 背景层）
 app/src/test/java/com/zenkit/scanner/
   data/       ZxingDecoderTest（中文 URL 二维码、ARGB 像素与 90° 旋转、Code 128、空白帧）
   domain/     LuminanceFrameTest、PermissionPolicyTest、ScanContentClassifierTest、ScanFormatTest
@@ -90,7 +91,6 @@ APK 清单已用 `aapt2 dump badging` 校验：仅申请 `CAMERA` 与应用自�
 
 ## 已知限制与未完成项
 
-- **应用图标为占位图标**：ZenKit 图标包中暂无 `scanner`，当前使用自绘的简洁自适应图标，后续需替换为正式图标。
 - **模拟器实测未完成**：唯一的共享主模拟器（`CnbPocket_API36`）在本轮被其他会话持续占用（`emulator` 锁一直未释放），按资源协调规则未抢占。以下均未在设备上实机验证，仅通过编译与 JVM 单测覆盖：权限引导页与拒绝后前往系统设置、CameraX 预览与取景框扫描动画、手电筒、相册选图识别、结果页复制 / 打开链接 / 分享、深浅色界面与系统深色切换、进程重建后的权限与页面恢复。
 - 扫描成功无声音或震动反馈；手电筒在结果页关闭后不会自动恢复；没有连续扫码模式，每次识别后需点「继续扫描」或返回。
 - Wi-Fi、联系人、邮箱、电话、短信等码仅展示原始文本并可复制 / 分享，不能一键连接 Wi-Fi、保存联系人、发邮件、拨号或发短信；不查询商品条码信息。

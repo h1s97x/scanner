@@ -4,6 +4,12 @@ All notable changes to ZenKit Scanner will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## [Unreleased]
+
+### Changed
+
+- 启动图标接入 `zenkit-app-icons-v2` 的 `scanner` 正式资产（松针绿 #4E9A3A，取景四角 + 扫描横线）：432×432 自适应前景 / 背景 PNG、五档密度 `ic_launcher.png` / `ic_launcher_round.png` 兜底与 `mipmap-anydpi-v26` 配置，移除原矢量图标；图标包未提供 monochrome 层，未接入 API 33+ 主题图标。
+
 ## [1.0.0] - 2026-12-28
 
 ### Added
