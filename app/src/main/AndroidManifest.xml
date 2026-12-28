@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 纯本地扫码：不声明 INTERNET 权限，识别全部在本机完成 -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- CameraX 依赖链带入的 media3-common 会合并网络状态权限，应用不使用，显式移除 -->
+    <uses-permission
+        android:name="android.permission.ACCESS_NETWORK_STATE"
+        tools:node="remove" />
 
     <uses-feature
         android:name="android.hardware.camera.any"
