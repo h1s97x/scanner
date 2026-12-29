@@ -12,6 +12,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.zenkit.scanner.data.ZxingDecoder
+import com.zenkit.scanner.domain.ScanConfig
 import com.zenkit.scanner.domain.ScanResult
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -38,6 +39,9 @@ class CameraXScanController(
 
     @Volatile
     private var torchRequested = false
+
+    @Volatile
+    private var scanConfig: ScanConfig = ScanConfig()
 
     private var lifecycleOwner: LifecycleOwner? = null
     private var previewView: PreviewView? = null
@@ -102,6 +106,17 @@ class CameraXScanController(
         scanningEnabled.set(enabled)
     }
 
+    override fun setScanConfig(config: ScanConfig) {
+        val normalized = config.normalized()
+        val previous = scanConfig
+        scanConfig = normalized
+        val resolutionChanged =
+            previous.frameWidth != normalized.frameWidth || previous.frameHeight != normalized.frameHeight
+        if (!resolutionChanged) return
+        val provider = cameraProvider ?: return
+        if (attached && lifecycleOwner != null && previewView != null) bindCamera(provider)
+    }
+
     @Suppress("DEPRECATION")
     private fun bindCamera(provider: ProcessCameraProvider) {
         val owner = lifecycleOwner ?: return
@@ -117,9 +132,10 @@ class CameraXScanController(
                 return
             }
             val selector = if (hasBack) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+            val activeConfig = scanConfig
             val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
             val imageAnalysis = ImageAnalysis.Builder()
-                .setTargetResolution(Size(1280, 720))
+                .setTargetResolution(Size(activeConfig.frameWidth, activeConfig.frameHeight))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
                 .build()
@@ -131,6 +147,7 @@ class CameraXScanController(
                         if (attached && scanningEnabled.get()) listener?.onBarcodeScanned(result)
                     }
                 },
+                config = { scanConfig },
                 clock = clock,
             )
             imageAnalysis.setAnalyzer(analysisExecutor, analyzer)

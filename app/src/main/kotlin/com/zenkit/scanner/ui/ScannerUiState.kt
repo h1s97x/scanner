@@ -1,6 +1,7 @@
 package com.zenkit.scanner.ui
 
 import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.domain.ScanSettings
 
 data class ScannerUiState(
     val result: ScanResult? = null,
@@ -10,4 +11,5 @@ data class ScannerUiState(
     val cameraError: String? = null,
     val scanningImage: Boolean = false,
     val message: String? = null,
+    val settings: ScanSettings = ScanSettings(),
 )

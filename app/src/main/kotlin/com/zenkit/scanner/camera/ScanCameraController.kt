@@ -1,5 +1,6 @@
 package com.zenkit.scanner.camera
 
+import com.zenkit.scanner.domain.ScanConfig
 import com.zenkit.scanner.domain.ScanResult
 
 data class ScanCameraCapabilities(
@@ -28,6 +29,9 @@ interface ScanCameraController {
     fun setTorch(enabled: Boolean)
 
     fun setScanningEnabled(enabled: Boolean)
+
+    /** 应用帧分辨率、分析间隔与取景裁切比例；已绑定时立即生效。 */
+    fun setScanConfig(config: ScanConfig)
 
     /** ViewModel 销毁时调用：释放相机与分析线程，之后不再使用该实例。 */
     fun release()

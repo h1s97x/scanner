@@ -1,5 +1,6 @@
 package com.zenkit.scanner.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -15,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -100,6 +103,8 @@ fun ScannerScreen(
     // 错误卡片退场动画期间保留最后一条错误信息
     var lastError by remember { mutableStateOf<String?>(null) }
     SideEffect { state.cameraError?.let { lastError = it } }
+    var showSettings by remember { mutableStateOf(false) }
+    BackHandler(enabled = showSettings) { showSettings = false }
 
     val previewAlpha by animateFloatAsState(
         targetValue = if (state.cameraReady) 1f else 0f,
@@ -152,6 +157,23 @@ fun ScannerScreen(
                     color = Color.White,
                 )
                 Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .pressClickable(pressedScale = 0.92f, onClick = { showSettings = true }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = ScannerIcons.Settings,
+                        contentDescription = "扫描设置",
+                        modifier = Modifier.size(19.dp),
+                        tint = Color.White.copy(alpha = 0.92f),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 AnimatedVisibility(
                     visible = state.cameraError == null,
                     enter = fadeIn(tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing)),
@@ -356,6 +378,21 @@ fun ScannerScreen(
                     }
                 }
             }
+        }
+
+        // 扫描设置面板
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)) +
+                slideInVertically(tween(320, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 8 },
+            exit = fadeOut(tween(160, easing = ScannerMotion.StandardEasing)) +
+                slideOutVertically(tween(240, easing = ScannerMotion.StandardEasing)) { full -> full / 10 },
+        ) {
+            ScannerSettingsSheet(
+                settings = state.settings,
+                onSettingsChange = viewModel::updateSettings,
+                onDismiss = { showSettings = false },
+            )
         }
     }
 }

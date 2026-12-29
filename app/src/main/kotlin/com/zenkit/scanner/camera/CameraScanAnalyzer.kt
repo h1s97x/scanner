@@ -5,17 +5,18 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.zenkit.scanner.data.ZxingDecoder
 import com.zenkit.scanner.domain.LuminanceFrame
+import com.zenkit.scanner.domain.ScanConfig
 import com.zenkit.scanner.domain.ScanResult
 
 /**
  * CameraX 帧分析器：从 Y 平面提取亮度 → 按传感器方向旋正 → 裁切取景框区域 → ZXing 解码。
- * 在分析线程执行，限频减少无效功耗；回调线程由控制器切回主线程。
+ * 在分析线程执行，限频减少无效功耗；运行参数每帧从 [config] 读取，修改后无需重建分析器。
  */
 class CameraScanAnalyzer(
     private val decoder: ZxingDecoder,
     private val enabled: () -> Boolean,
     private val onResult: (ScanResult) -> Unit,
-    private val minIntervalMs: Long = 180L,
+    private val config: () -> ScanConfig = { ScanConfig() },
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
 ) : ImageAnalysis.Analyzer {
 
@@ -26,9 +27,10 @@ class CameraScanAnalyzer(
             image.close()
             return
         }
+        val currentConfig = config().normalized()
         val now = clock()
         val previous = lastScanAt
-        if (previous != null && now - previous < minIntervalMs) {
+        if (previous != null && now - previous < currentConfig.minIntervalMs) {
             image.close()
             return
         }
@@ -44,7 +46,7 @@ class CameraScanAnalyzer(
                     pixelStride = plane.pixelStride,
                 )
                     .rotated(image.imageInfo.rotationDegrees)
-                    .centerSquare(VIEWFINDER_CROP)
+                    .centerSquare(currentConfig.viewfinderCrop)
                 val result = decoder.decode(frame)
                 if (result != null && enabled()) onResult(result)
             }
@@ -53,10 +55,5 @@ class CameraScanAnalyzer(
         } finally {
             image.close()
         }
-    }
-
-    private companion object {
-        /** 取景框对应画面中心约 82% 短边，略大于视觉框以容忍手持偏移。 */
-        const val VIEWFINDER_CROP = 0.82f
     }
 }

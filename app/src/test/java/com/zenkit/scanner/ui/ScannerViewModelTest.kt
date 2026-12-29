@@ -6,8 +6,11 @@ import com.zenkit.scanner.camera.ScanCameraCapabilities
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.data.ImageScanOutcome
 import com.zenkit.scanner.data.ImageScanner
+import com.zenkit.scanner.domain.InMemoryScanSettingsStore
 import com.zenkit.scanner.domain.ScanFormat
 import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.domain.ScanSettings
+import com.zenkit.scanner.domain.ScanSettingsStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +43,10 @@ private class FakeCameraController : ScanCameraController {
 
     override fun setScanningEnabled(enabled: Boolean) {
         calls += "setScanningEnabled:$enabled"
+    }
+
+    override fun setScanConfig(config: com.zenkit.scanner.domain.ScanConfig) {
+        calls += "setScanConfig:${config.frameWidth}x${config.frameHeight}/${config.minIntervalMs}/${config.viewfinderCrop}"
     }
 
     override fun release() {
@@ -93,9 +100,11 @@ class ScannerViewModelTest {
 
     private fun newViewModel(
         scheduler: ScanScheduler? = null,
+        settingsStore: ScanSettingsStore? = null,
     ) = ScannerViewModel(
         controller = controller,
         imageScanner = scanner,
+        settingsStore = settingsStore,
         scope = CoroutineScope(Dispatchers.Unconfined),
         scheduler = scheduler,
     )
@@ -421,5 +430,34 @@ class ScannerViewModelTest {
 
         viewModel.consumeMessage()
         assertNull(viewModel.state.value.message)
+    }
+
+    @Test
+    fun storedSettingsLoadedAndAppliedToController() {
+        controller.calls.clear()
+        val store = InMemoryScanSettingsStore(ScanSettings(960, 540, 100L, 0.70f))
+        val viewModel = newViewModel(settingsStore = store)
+
+        assertEquals(ScanSettings(960, 540, 100L, 0.70f), viewModel.state.value.settings)
+        assertEquals(listOf("setScanConfig:960x540/100/0.7"), controller.calls)
+    }
+
+    @Test
+    fun updateSettingsNormalizesPersistsAndAppliesToController() {
+        val store = InMemoryScanSettingsStore()
+        val viewModel = newViewModel(settingsStore = store)
+        controller.calls.clear()
+
+        // 越界值会被钳制到合法范围
+        viewModel.updateSettings(ScanSettings(100, 9999, 10L, 2f))
+        val expected = ScanSettings(480, 2160, 80L, 1f)
+        assertEquals(expected, viewModel.state.value.settings)
+        assertEquals(expected, store.load())
+        assertEquals(listOf("setScanConfig:480x2160/80/1.0"), controller.calls)
+
+        // 归一化后相同的设置不重复保存或下发
+        controller.calls.clear()
+        viewModel.updateSettings(ScanSettings(480, 2160, 80L, 1f))
+        assertTrue(controller.calls.isEmpty())
     }
 }

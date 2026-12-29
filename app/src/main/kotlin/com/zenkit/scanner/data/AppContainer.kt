@@ -8,4 +8,7 @@ class AppContainer(context: Context) {
 
     val zxingDecoder: ZxingDecoder by lazy { ZxingDecoder() }
     val imageScanner: ImageScanner by lazy { AndroidImageScanner(appContext, zxingDecoder) }
+    val scanSettingsStore: com.zenkit.scanner.domain.ScanSettingsStore by lazy {
+        SharedPreferencesScanSettingsStore(appContext)
+    }
 }

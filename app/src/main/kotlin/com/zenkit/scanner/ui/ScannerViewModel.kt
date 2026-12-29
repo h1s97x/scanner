@@ -9,6 +9,9 @@ import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.data.ImageScanOutcome
 import com.zenkit.scanner.data.ImageScanner
 import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.domain.ScanSettings
+import com.zenkit.scanner.domain.ScanSettingsStore
+import com.zenkit.scanner.domain.InMemoryScanSettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,11 +30,13 @@ import kotlinx.coroutines.launch
 class ScannerViewModel(
     private val controller: ScanCameraController,
     private val imageScanner: ImageScanner,
+    settingsStore: ScanSettingsStore? = null,
     scope: CoroutineScope? = null,
     scheduler: ScanScheduler? = null,
 ) : ViewModel(), ScanCameraController.Listener {
 
-    private val _state = MutableStateFlow(ScannerUiState())
+    private val settingsStore: ScanSettingsStore = settingsStore ?: InMemoryScanSettingsStore()
+    private val _state = MutableStateFlow(ScannerUiState(settings = this.settingsStore.load().normalized()))
     val state: StateFlow<ScannerUiState> = _state.asStateFlow()
 
     private val ownScope: CoroutineScope? =
@@ -46,6 +51,7 @@ class ScannerViewModel(
 
     init {
         controller.listener = this
+        controller.setScanConfig(_state.value.settings.toScanConfig())
     }
 
     override fun onCleared() {
@@ -110,6 +116,15 @@ class ScannerViewModel(
 
     fun notify(message: String) {
         _state.update { it.copy(message = message) }
+    }
+
+    fun updateSettings(settings: ScanSettings) {
+        val normalized = settings.normalized()
+        val current = _state.value.settings
+        if (normalized == current) return
+        _state.update { it.copy(settings = normalized) }
+        settingsStore.save(normalized)
+        controller.setScanConfig(normalized.toScanConfig())
     }
 
     fun consumeMessage() {
@@ -188,9 +203,13 @@ class ScannerViewModel(
         /** 手电筒持续开启的默认上限，避免忘记关闭导致耗电与发热。 */
         const val TORCH_TIMEOUT_MS = 60_000L
 
-        fun factory(controller: ScanCameraController, imageScanner: ImageScanner): ViewModelProvider.Factory =
+        fun factory(
+            controller: ScanCameraController,
+            imageScanner: ImageScanner,
+            settingsStore: ScanSettingsStore? = null,
+        ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { ScannerViewModel(controller, imageScanner) }
+                initializer { ScannerViewModel(controller, imageScanner, settingsStore) }
             }
     }
 }
