@@ -9,6 +9,7 @@ import com.zenkit.scanner.domain.ScanContentType
 import com.zenkit.scanner.domain.ScanFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -143,5 +144,14 @@ class ZxingDecoderTest {
             listOf("ONLY-ONE"),
             decoder.decodeAllRgb(singlePixels, singleWidth, singleHeight).map { it.rawText },
         )
+    }
+
+    @Test
+    fun validatesRgbDimensionsAndBufferSize() {
+        assertFailsWith<IllegalArgumentException> { decoder.decodeRgb(IntArray(4), width = 0, height = 2) }
+        assertFailsWith<IllegalArgumentException> { decoder.decodeRgb(IntArray(4), width = 2, height = -1) }
+        assertFailsWith<IllegalArgumentException> { decoder.decodeRgb(IntArray(3), width = 2, height = 2) }
+        assertFailsWith<IllegalArgumentException> { decoder.decodeAllRgb(IntArray(5), width = 2, height = 2) }
+        assertFailsWith<IllegalArgumentException> { decoder.decodeAllRgb(IntArray(4), width = 2, height = 0) }
     }
 }

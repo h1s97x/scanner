@@ -29,4 +29,13 @@ class ScanFormatTest {
         assertEquals("二维码", ScanFormat.AZTEC.kindLabel)
         assertEquals("Data Matrix", ScanFormat.DATA_MATRIX.displayName)
     }
+
+    @Test
+    fun everySupportedFormatRoundTripsAndHasUniqueDisplayName() {
+        val supported = ScanFormat.entries.filter { it != ScanFormat.UNKNOWN }
+        assertEquals(supported.size, supported.map { it.displayName }.distinct().size)
+        supported.forEach { format ->
+            assertEquals(format, ScanFormat.fromZxing(format.name))
+        }
+    }
 }

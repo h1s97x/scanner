@@ -95,4 +95,43 @@ class LuminanceFrameTest {
         assertFailsWith<IllegalArgumentException> { LuminanceFrame(0, 2, ByteArray(0)) }
         assertFailsWith<IllegalArgumentException> { LuminanceFrame(2, 2, ByteArray(3)) }
     }
+
+    @Test
+    fun fromPlaneFillsZerosPastBufferLimitAndRejectsInvalidStrides() {
+        val full = ByteBuffer.wrap(byteArrayOf(7, 8, 9, 10, 11, 12))
+        val plane = LuminanceFrame.fromPlane(full, width = 3, height = 2, rowStride = 3, pixelStride = 1)
+        assertContentEquals(byteArrayOf(7, 8, 9, 10, 11, 12), plane.data)
+
+        val short = ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4))
+        val partial = LuminanceFrame.fromPlane(short, width = 3, height = 2, rowStride = 3, pixelStride = 1)
+        assertContentEquals(byteArrayOf(1, 2, 3, 4, 0, 0), partial.data)
+
+        assertFailsWith<IllegalArgumentException> {
+            LuminanceFrame.fromPlane(short, width = 2, height = 2, rowStride = 0, pixelStride = 1)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            LuminanceFrame.fromPlane(short, width = 2, height = 2, rowStride = 2, pixelStride = 0)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            LuminanceFrame.fromPlane(short, width = 0, height = 2, rowStride = 2, pixelStride = 1)
+        }
+    }
+
+    @Test
+    fun centerSquareAndCropSupportTinyFractionsAndRejectInvalidOnes() {
+        val source = frame(5, 3, IntArray(15) { it })
+        val tiny = source.centerSquare(0.01f)
+        assertEquals(1, tiny.width)
+        assertEquals(1, tiny.height)
+        // 居中 1x1：left=(5-1)/2=2, top=(3-1)/2=1 -> 1*5+2=7
+        assertEquals(listOf(7), tiny.values())
+
+        val tinyCrop = source.centerCrop(0.01f)
+        assertEquals(1, tinyCrop.width)
+        assertEquals(1, tinyCrop.height)
+
+        assertFailsWith<IllegalArgumentException> { source.centerSquare(0f) }
+        assertFailsWith<IllegalArgumentException> { source.centerSquare(1.01f) }
+        assertFailsWith<IllegalArgumentException> { source.centerCrop(Float.NaN) }
+    }
 }

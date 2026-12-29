@@ -53,5 +53,25 @@ class WifiQrParserTest {
         assertNull(WifiQrParser.parse("https://example.com"))
         assertNull(WifiQrParser.parse("WIFI:T:WPA;P:123456;;"))
         assertNull(WifiQrParser.parse("WIFI:S:   ;P:123;;"))
+        assertNull(WifiQrParser.parse(""))
+    }
+
+    @Test
+    fun parsesCaseInsensitivePrefixAndUnicodeSsid() {
+        val credentials = WifiQrParser.parse("wifi:t:WPA2-PSK;s:咖啡店 WiFi;p:密码 123;h:TRUE;;")
+        assertNotNull(credentials)
+        assertEquals("咖啡店 WiFi", credentials.ssid)
+        assertEquals("密码 123", credentials.password)
+        assertEquals("WPA2-PSK", credentials.securityLabel)
+        assertTrue(credentials.hidden)
+    }
+
+    @Test
+    fun ignoresIncompleteTokensAndKeepsEscapedTrailingSemicolon() {
+        val credentials = WifiQrParser.parse("WIFI:;S:Office;:nokey;P:pa\\;;")
+        assertNotNull(credentials)
+        assertEquals("Office", credentials.ssid)
+        assertEquals("pa;", credentials.password)
+        assertNull(WifiQrParser.parse("WIFI:S:;P:123;;"))
     }
 }

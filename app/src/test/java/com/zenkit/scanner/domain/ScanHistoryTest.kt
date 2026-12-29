@@ -41,4 +41,29 @@ class ScanHistoryTest {
         assertEquals(ScanHistory.MAX_ITEMS, capped.size)
         assertEquals("item-${ScanHistory.MAX_ITEMS + 4}", capped.first().rawText)
     }
+
+    @Test
+    fun decodeFallsBackToUnknownFormatAndDropsEmptyPayloads() {
+        val encoded = ScanHistory.encode(listOf(ScanResult("payload", ScanFormat.EAN_13)))
+        val unknownFormat = encoded.replace("EAN_13", "MAXICODE")
+        val emptyPayload = "QR_CODE:" + java.util.Base64.getEncoder().encodeToString(ByteArray(0))
+        assertEquals(
+            listOf(ScanResult("payload", ScanFormat.UNKNOWN)),
+            ScanHistory.decode("$unknownFormat\n$emptyPayload"),
+        )
+    }
+
+    @Test
+    fun inMemoryHistoryStoreCapsInitialAndSavedItems() {
+        val initial = (0 until ScanHistory.MAX_ITEMS + 10).map { ScanResult("init-$it", ScanFormat.QR_CODE) }
+        val store = InMemoryScanHistoryStore(initial)
+        assertEquals(ScanHistory.MAX_ITEMS, store.load().size)
+        assertEquals("init-0", store.load().first().rawText)
+
+        val saved = (0 until ScanHistory.MAX_ITEMS + 20).map { ScanResult("save-$it", ScanFormat.CODE_128) }
+        store.save(saved)
+        assertEquals(ScanHistory.MAX_ITEMS, store.load().size)
+        assertEquals("save-0", store.load().first().rawText)
+        assertEquals("save-${ScanHistory.MAX_ITEMS - 1}", store.load().last().rawText)
+    }
 }
