@@ -7,7 +7,7 @@ composeMaterial3 = "1.4.0"
 lifecycle = "2.10.0"
 camerax = "1.6.2"
 zxing = "3.5.3"
-zenkitCommon = "0.1.0"
+zenkitCommon = "v0.1.0"
 compileSdk = "36"
 targetSdk = "36"
 minSdk = "26"
@@ -27,7 +27,7 @@ camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "cam
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
-zenkit-common = { module = "com.zenkit:common", version.ref = "zenkitCommon" }
+zenkit-common = { module = "com.github.h1s97x:common", version.ref = "zenkitCommon" }
 
 [bundles]
 compose = [
