@@ -60,9 +60,12 @@ class MainActivity : ComponentActivity() {
         viewModel.scanSharedImage(uri)
     }
 
-    /** 处理快捷方式与小组件动作：PICK_IMAGE 拉起相册选图，SCAN 仅打开首页。 */
+    /** 处理快捷方式与小组件动作：PICK_IMAGE 拉起相册选图，SCAN 收起结果回到取景。 */
     private fun consumeActionIntent(intent: Intent?) {
-        if (intent?.action == ACTION_PICK_IMAGE) pickImageRequests.intValue += 1
+        when (intent?.action) {
+            ACTION_PICK_IMAGE -> pickImageRequests.intValue += 1
+            ACTION_SCAN -> viewModel.resetToScanning()
+        }
     }
 
     @Suppress("DEPRECATION")

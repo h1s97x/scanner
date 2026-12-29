@@ -719,4 +719,57 @@ class ScannerViewModelTest {
         viewModel.dismissImageResults()
         assertTrue(controller.calls.isEmpty())
     }
+
+    @Test
+    fun cameraErrorPersistsAcrossAlbumSharedRecognitionAndCloseResult() {
+        val viewModel = newViewModel()
+        controller.listener!!.onCameraUnavailable("相机被占用")
+
+        val album = ScanResult("album", ScanFormat.QR_CODE)
+        scanner.outcome = ImageScanOutcome.Found(album)
+        viewModel.scanImage("content://media/picker/13")
+        assertEquals(album, viewModel.state.value.result)
+        assertEquals("相机被占用", viewModel.state.value.cameraError)
+        assertFalse(viewModel.state.value.cameraReady)
+
+        viewModel.closeResult()
+        assertEquals("相机被占用", viewModel.state.value.cameraError)
+
+        scanner.outcome = ImageScanOutcome.Found(ScanResult("shared", ScanFormat.CODE_128))
+        viewModel.scanSharedImage("content://media/external/images/3")
+        assertNotNull(viewModel.state.value.result)
+        assertEquals("相机被占用", viewModel.state.value.cameraError)
+        assertFalse(viewModel.state.value.cameraReady)
+
+        viewModel.retryCamera()
+        assertNull(viewModel.state.value.cameraError)
+    }
+
+    @Test
+    fun resetToScanningClosesResultAndSelectionButIgnoresIdleState() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        controller.listener!!.onBarcodeScanned(ScanResult("live", ScanFormat.QR_CODE))
+        controller.calls.clear()
+
+        viewModel.resetToScanning()
+        assertNull(viewModel.state.value.result)
+        assertEquals(listOf("setScanningEnabled:true"), controller.calls)
+
+        scanner.outcome = ImageScanOutcome.Multiple(
+            listOf(ScanResult("a", ScanFormat.QR_CODE), ScanResult("b", ScanFormat.QR_CODE)),
+        )
+        viewModel.scanImage("content://media/picker/12")
+        assertTrue(viewModel.state.value.resultOptions.isNotEmpty())
+        controller.calls.clear()
+
+        viewModel.resetToScanning()
+        assertTrue(viewModel.state.value.resultOptions.isEmpty())
+        assertNull(viewModel.state.value.result)
+        assertEquals(listOf("setScanningEnabled:true"), controller.calls)
+
+        controller.calls.clear()
+        viewModel.resetToScanning()
+        assertTrue(controller.calls.isEmpty())
+    }
 }

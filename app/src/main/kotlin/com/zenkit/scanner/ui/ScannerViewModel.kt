@@ -120,11 +120,15 @@ class ScannerViewModel(
     /** 接收系统分享面板或快捷方式传入的图片：先收起当前结果或选择面板，再立即识别。 */
     fun scanSharedImage(uri: String) {
         if (uri.isBlank()) return
-        val current = _state.value
-        if (current.scanningImage) return
-        if (current.result != null) closeResult()
-        if (_state.value.resultOptions.isNotEmpty()) dismissImageResults()
+        if (_state.value.scanningImage) return
+        resetToScanning()
         scanImage(uri)
+    }
+
+    /** 收起结果页与一图多码选择面板，回到取景扫描状态（供快捷方式/小组件重新打开使用）。 */
+    fun resetToScanning() {
+        if (_state.value.result != null) closeResult()
+        if (_state.value.resultOptions.isNotEmpty()) dismissImageResults()
     }
 
     private fun handleMultipleResults(results: List<ScanResult>) {
@@ -284,7 +288,6 @@ class ScannerViewModel(
                 resultOptions = emptyList(),
                 torchOn = false,
                 scanningImage = false,
-                cameraError = null,
                 history = nextHistory,
             )
         }
