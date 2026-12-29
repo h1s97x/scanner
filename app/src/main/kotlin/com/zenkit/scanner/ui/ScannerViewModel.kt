@@ -201,8 +201,15 @@ class ScannerViewModel(
         val normalized = settings.normalized()
         val current = _state.value.settings
         if (normalized == current) return
-        if (!normalized.continuousMode) cancelContinuousResume()
-        _state.update { it.copy(settings = normalized) }
+        val disableContinuous = !normalized.continuousMode
+        if (disableContinuous) cancelContinuousResume()
+        _state.update {
+            it.copy(
+                settings = normalized,
+                // 轻提示期间关闭连续扫码时转为完整结果页，避免横幅停留在不会自动关闭的状态
+                continuousPreview = if (disableContinuous) false else it.continuousPreview,
+            )
+        }
         settingsStore.save(normalized)
         controller.setScanConfig(normalized.toScanConfig())
     }
@@ -253,7 +260,7 @@ class ScannerViewModel(
 
     override fun onCameraUnavailable(message: String) {
         cancelTorchTimeout()
-        cancelContinuousResume()
+        // 连续扫码轻提示仍由原定时任务自动收起，避免相机异常时横幅永久停留
         _state.update {
             it.copy(
                 cameraReady = false,

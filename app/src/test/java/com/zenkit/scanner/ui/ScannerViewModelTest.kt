@@ -512,12 +512,35 @@ class ScannerViewModelTest {
         viewModel.closeResult()
         assertTrue(scheduler.pending.isEmpty())
 
-        // 出现结果后关闭连续模式会取消自动恢复
+        // 出现结果后关闭连续模式会取消自动恢复并转为完整结果页
         controller.listener!!.onBarcodeScanned(ScanResult("b", ScanFormat.QR_CODE))
         assertEquals(1, scheduler.pending.size)
+        assertTrue(viewModel.state.value.continuousPreview)
         viewModel.updateSettings(ScanSettings(continuousMode = false))
         assertTrue(scheduler.pending.isEmpty())
         assertNotNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.continuousPreview)
+    }
+
+    @Test
+    fun cameraUnavailableDuringContinuousPreviewStillAutoClosesBanner() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.updateSettings(ScanSettings(continuousMode = true))
+        controller.listener!!.onBarcodeScanned(ScanResult("live", ScanFormat.QR_CODE))
+        assertTrue(viewModel.state.value.continuousPreview)
+        val resume = scheduler.pending.single()
+
+        controller.listener!!.onCameraUnavailable("相机已断开")
+        assertEquals(resume, scheduler.pending.single())
+        assertFalse(viewModel.state.value.cameraReady)
+        assertEquals("相机已断开", viewModel.state.value.cameraError)
+
+        assertTrue(scheduler.runNext())
+        assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.continuousPreview)
+        assertEquals("相机已断开", viewModel.state.value.cameraError)
     }
 
     @Test

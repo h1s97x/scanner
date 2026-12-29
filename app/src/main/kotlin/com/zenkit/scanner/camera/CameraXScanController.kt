@@ -89,8 +89,11 @@ class CameraXScanController(
     }
 
     override fun release() {
-        // 控制器由 AppContainer 共享，释放时只解绑并清空回调，便于配置变更后重新 attach
+        // 控制器由 AppContainer 共享，释放时解绑并清空会话状态，避免下个 ViewModel 继承旧手电筒、倍率或暂停开关
         detach()
+        torchRequested = false
+        zoomRatio = 1f
+        scanningEnabled.set(true)
         listener = null
     }
 
