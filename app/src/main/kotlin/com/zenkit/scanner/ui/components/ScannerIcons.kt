@@ -180,4 +180,58 @@ object ScannerIcons {
             lineTo(19f, 12f)
         }
     }
+
+    /** 隐私盾牌：盾形轮廓 + 对勾。 */
+    val Shield: ImageVector by lazy {
+        strokeIcon("Shield") {
+            moveTo(12f, 3f)
+            lineTo(19f, 6f)
+            lineTo(19f, 11.5f)
+            curveTo(19f, 16f, 16f, 19.2f, 12f, 21f)
+            curveTo(8f, 19.2f, 5f, 16f, 5f, 11.5f)
+            lineTo(5f, 6f)
+            close()
+            moveTo(8.8f, 12f)
+            lineTo(11f, 14.2f)
+            lineTo(15.4f, 9.6f)
+        }
+    }
+
+    /** 设置：两条滑轨与滑块。 */
+    val Settings: ImageVector by lazy {
+        strokeIcon("Settings") {
+            moveTo(4f, 8f)
+            lineTo(20f, 8f)
+            moveTo(4f, 16f)
+            lineTo(20f, 16f)
+            moveTo(9f, 5.5f)
+            lineTo(9f, 10.5f)
+            moveTo(15f, 13.5f)
+            lineTo(15f, 18.5f)
+        }
+    }
+
+    /** 警告：三角感叹号。 */
+    val Alert: ImageVector by lazy {
+        strokeIcon("Alert") {
+            moveTo(12f, 4f)
+            lineTo(21f, 19.5f)
+            lineTo(3f, 19.5f)
+            close()
+            moveTo(12f, 9.5f)
+            lineTo(12f, 14f)
+            moveTo(12f, 16.8f)
+            lineTo(12f, 17.2f)
+        }
+    }
+
+    /** 重试 / 刷新：环形箭头。 */
+    val Refresh: ImageVector by lazy {
+        strokeIcon("Refresh") {
+            moveTo(20.5f, 15f)
+            arcTo(9f, 9f, 0f, true, true, 18.4f, 5.7f)
+            lineTo(21f, 9.2f)
+            lineTo(14.4f, 9.2f)
+        }
+    }
 }
