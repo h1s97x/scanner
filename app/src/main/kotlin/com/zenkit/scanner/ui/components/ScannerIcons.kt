@@ -266,6 +266,68 @@ object ScannerIcons {
         }
     }
 
+    /** 联系人：头像轮廓 + 肩线。 */
+    val Person: ImageVector by lazy {
+        strokeIcon("Person") {
+            moveTo(8.5f, 8f)
+            arcTo(3.5f, 3.5f, 0f, true, true, 15.5f, 8f)
+            arcTo(3.5f, 3.5f, 0f, true, true, 8.5f, 8f)
+            moveTo(5f, 20f)
+            curveTo(5f, 16.2f, 8f, 14f, 12f, 14f)
+            curveTo(16f, 14f, 19f, 16.2f, 19f, 20f)
+        }
+    }
+
+    /** 电话：听筒。 */
+    val Phone: ImageVector by lazy {
+        strokeIcon("Phone") {
+            moveTo(7f, 4f)
+            lineTo(10f, 4f)
+            lineTo(11f, 8f)
+            lineTo(8.6f, 9.8f)
+            curveTo(9.6f, 12.6f, 11.4f, 14.4f, 14.2f, 15.4f)
+            lineTo(16f, 13f)
+            lineTo(20f, 14f)
+            lineTo(20f, 17f)
+            curveTo(20f, 18.6f, 18.7f, 20f, 17f, 19.9f)
+            curveTo(10f, 19.3f, 4.7f, 14f, 4.1f, 7f)
+            curveTo(4f, 5.3f, 5.4f, 4f, 7f, 4f)
+            close()
+        }
+    }
+
+    /** 短信：对话气泡。 */
+    val Message: ImageVector by lazy {
+        strokeIcon("Message") {
+            moveTo(4f, 5.5f)
+            lineTo(20f, 5.5f)
+            lineTo(20f, 16.5f)
+            lineTo(11f, 16.5f)
+            lineTo(7f, 20f)
+            lineTo(7f, 16.5f)
+            lineTo(4f, 16.5f)
+            close()
+            moveTo(8f, 9.5f)
+            lineTo(16f, 9.5f)
+            moveTo(8f, 12.8f)
+            lineTo(13.5f, 12.8f)
+        }
+    }
+
+    /** 邮件：信封。 */
+    val Mail: ImageVector by lazy {
+        strokeIcon("Mail") {
+            moveTo(4f, 6f)
+            lineTo(20f, 6f)
+            lineTo(20f, 18f)
+            lineTo(4f, 18f)
+            close()
+            moveTo(4f, 7f)
+            lineTo(12f, 12.8f)
+            lineTo(20f, 7f)
+        }
+    }
+
     /** 重试 / 刷新：环形箭头。 */
     val Refresh: ImageVector by lazy {
         strokeIcon("Refresh") {

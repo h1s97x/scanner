@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -76,8 +77,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.scanner.camera.ScanCameraController
+import com.zenkit.scanner.domain.ContactInfo
+import com.zenkit.scanner.domain.EmailInfo
 import com.zenkit.scanner.domain.PermissionPolicy
 import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.domain.SmsInfo
 import com.zenkit.scanner.ui.components.PreviewColors
 import com.zenkit.scanner.ui.components.ScannerIcons
 import com.zenkit.scanner.ui.components.ScannerLoadingBar
@@ -250,6 +254,18 @@ private fun ScannerContent(
                     },
                     onOpenWifiSettings = {
                         if (!openWifiSettings(context)) viewModel.notify("无法打开 Wi-Fi 设置")
+                    },
+                    onSaveContact = { info ->
+                        if (!saveContact(context, info)) viewModel.notify("没有可用的联系人应用")
+                    },
+                    onDial = { number ->
+                        if (!dialNumber(context, number)) viewModel.notify("没有可用的拨号应用")
+                    },
+                    onSendSms = { info ->
+                        if (!sendSms(context, info)) viewModel.notify("没有可用的短信应用")
+                    },
+                    onSendEmail = { info ->
+                        if (!sendEmail(context, info)) viewModel.notify("没有可用的邮件应用")
                     },
                     onOpenLink = {
                         val url = current.webUrl
@@ -504,6 +520,39 @@ private fun openWifiSettings(context: Context): Boolean {
         add(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
     return intents.any { intent -> runCatching { context.startActivity(intent) }.isSuccess }
+}
+
+/** 将解析出的联系人字段填入系统新建联系人页面（不直接写通讯录，无需额外权限）。 */
+private fun saveContact(context: Context, info: ContactInfo): Boolean {
+    val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
+        type = ContactsContract.RawContacts.CONTENT_TYPE
+        info.name?.let { putExtra(ContactsContract.Intents.Insert.NAME, it) }
+        info.primaryPhone?.let { putExtra(ContactsContract.Intents.Insert.PHONE, it) }
+        info.primaryEmail?.let { putExtra(ContactsContract.Intents.Insert.EMAIL, it) }
+        info.org?.let { putExtra(ContactsContract.Intents.Insert.COMPANY, it) }
+        info.title?.let { putExtra(ContactsContract.Intents.Insert.JOB_TITLE, it) }
+    }
+    return runCatching { context.startActivity(intent) }.isSuccess
+}
+
+private fun dialNumber(context: Context, number: String): Boolean {
+    val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+    return runCatching { context.startActivity(intent) }.isSuccess
+}
+
+private fun sendSms(context: Context, info: SmsInfo): Boolean {
+    val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", info.number, null)).apply {
+        info.body?.let { putExtra("sms_body", it) }
+    }
+    return runCatching { context.startActivity(intent) }.isSuccess
+}
+
+private fun sendEmail(context: Context, info: EmailInfo): Boolean {
+    val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", info.address, null)).apply {
+        info.subject?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
+        info.body?.let { putExtra(Intent.EXTRA_TEXT, it) }
+    }
+    return runCatching { context.startActivity(intent) }.isSuccess
 }
 
 private fun shareText(context: Context, text: String): Boolean {

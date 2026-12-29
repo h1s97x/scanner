@@ -30,8 +30,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zenkit.scanner.domain.ContactActionParser
+import com.zenkit.scanner.domain.ContactInfo
+import com.zenkit.scanner.domain.EmailInfo
 import com.zenkit.scanner.domain.ScanContentType
 import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.domain.SmsInfo
 import com.zenkit.scanner.domain.WifiCredentials
 import com.zenkit.scanner.domain.WifiQrParser
 import com.zenkit.scanner.ui.components.RevealOnEnter
@@ -50,6 +54,10 @@ fun ResultScreen(
     onCopy: () -> Unit,
     onCopyPassword: (String) -> Unit,
     onOpenWifiSettings: () -> Unit,
+    onSaveContact: (ContactInfo) -> Unit,
+    onDial: (String) -> Unit,
+    onSendSms: (SmsInfo) -> Unit,
+    onSendEmail: (EmailInfo) -> Unit,
     onOpenLink: () -> Unit,
     onShare: () -> Unit,
     onScanAgain: () -> Unit,
@@ -57,7 +65,13 @@ fun ResultScreen(
 ) {
     val palette = LocalScannerPalette.current
     val revealKey = result
-    val wifi = if (result.contentType == ScanContentType.WIFI) WifiQrParser.parse(result.rawText) else null
+    val contentType = result.contentType
+    val wifi = if (contentType == ScanContentType.WIFI) WifiQrParser.parse(result.rawText) else null
+    val contact = if (contentType == ScanContentType.CONTACT) ContactActionParser.parseVCard(result.rawText) else null
+    val phone = if (contentType == ScanContentType.PHONE) ContactActionParser.parsePhone(result.rawText) else null
+    val sms = if (contentType == ScanContentType.SMS) ContactActionParser.parseSms(result.rawText) else null
+    val email = if (contentType == ScanContentType.EMAIL) ContactActionParser.parseEmail(result.rawText) else null
+    val hasContentDetails = wifi != null || contact != null || phone != null || sms != null || email != null
     ScannerBackdrop(modifier = modifier) {
         Column(
             modifier = Modifier
@@ -207,54 +221,124 @@ fun ResultScreen(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                // 链接提示
-                RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(ScannerShapes.Control)
-                            .background(palette.surfaceAlt)
-                            .border(1.dp, palette.hairline, ScannerShapes.Control)
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(if (result.canOpenLink) palette.accentSoft else palette.surfaceHigh)
-                                .border(1.dp, palette.hairline, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (result.canOpenLink) ScannerIcons.OpenLink else ScannerIcons.Scan,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp),
-                                tint = if (result.canOpenLink) palette.onAccentSoft else palette.muted,
-                            )
-                        }
-                        Spacer(Modifier.width(11.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (result.canOpenLink) "网页链接" else "非网页链接",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (result.canOpenLink) palette.accentText else palette.text,
-                            )
-                            Spacer(Modifier.height(1.dp))
-                            Text(
-                                text = if (result.canOpenLink) {
-                                    "可在浏览器中打开访问。"
-                                } else {
-                                    "无法直接打开，可以复制或分享。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.body,
-                            )
-                        }
+                if (contact != null) {
+                    RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
+                        ContentDetailCard(
+                            title = "联系人信息",
+                            subtitle = "点按下方「保存联系人」可填入系统通讯录",
+                            icon = ScannerIcons.Person,
+                            rows = buildList {
+                                contact.name?.let { add("姓名" to it) }
+                                contact.primaryPhone?.let { add("电话" to it) }
+                                if (contact.phones.size > 1) {
+                                    add("其他电话" to contact.phones.drop(1).joinToString("\n"))
+                                }
+                                contact.primaryEmail?.let { add("邮箱" to it) }
+                                if (contact.emails.size > 1) {
+                                    add("其他邮箱" to contact.emails.drop(1).joinToString("\n"))
+                                }
+                                contact.org?.let { add("公司" to it) }
+                                contact.title?.let { add("职位" to it) }
+                            },
+                        )
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
 
-                Spacer(Modifier.height(22.dp))
+                if (phone != null) {
+                    RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
+                        ContentDetailCard(
+                            title = "电话号码",
+                            subtitle = "点按下方「拨打」打开系统拨号盘",
+                            icon = ScannerIcons.Phone,
+                            rows = listOf("号码" to phone),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                if (sms != null) {
+                    RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
+                        ContentDetailCard(
+                            title = "短信信息",
+                            subtitle = "点按下方「发短信」打开系统短信应用",
+                            icon = ScannerIcons.Message,
+                            rows = buildList {
+                                add("收件号码" to sms.number)
+                                sms.body?.let { add("短信内容" to it) }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                if (email != null) {
+                    RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
+                        ContentDetailCard(
+                            title = "邮件信息",
+                            subtitle = "点按下方「写邮件」打开系统邮件应用",
+                            icon = ScannerIcons.Mail,
+                            rows = buildList {
+                                add("收件人" to email.address)
+                                email.subject?.let { add("主题" to it) }
+                                email.body?.let { add("正文" to it) }
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                // 链接提示
+                if (!hasContentDetails) {
+                    RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(ScannerShapes.Control)
+                                .background(palette.surfaceAlt)
+                                .border(1.dp, palette.hairline, ScannerShapes.Control)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (result.canOpenLink) palette.accentSoft else palette.surfaceHigh)
+                                    .border(1.dp, palette.hairline, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (result.canOpenLink) ScannerIcons.OpenLink else ScannerIcons.Scan,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                    tint = if (result.canOpenLink) palette.onAccentSoft else palette.muted,
+                                )
+                            }
+                            Spacer(Modifier.width(11.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (result.canOpenLink) "网页链接" else "非网页链接",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (result.canOpenLink) palette.accentText else palette.text,
+                                )
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = if (result.canOpenLink) {
+                                        "可在浏览器中打开访问。"
+                                    } else {
+                                        "无法直接打开，可以复制或分享。"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.body,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                Spacer(Modifier.height(10.dp))
 
                 // 快捷操作
                 RevealOnEnter(key = revealKey, index = 4, modifier = Modifier.fillMaxWidth()) {
@@ -291,6 +375,34 @@ fun ResultScreen(
                                     label = "连接 Wi-Fi",
                                     enabled = true,
                                     onClick = onOpenWifiSettings,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                contact != null -> ResultAction(
+                                    icon = ScannerIcons.Person,
+                                    label = "保存联系人",
+                                    enabled = true,
+                                    onClick = { onSaveContact(contact) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                phone != null -> ResultAction(
+                                    icon = ScannerIcons.Phone,
+                                    label = "拨打",
+                                    enabled = true,
+                                    onClick = { onDial(phone) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                sms != null -> ResultAction(
+                                    icon = ScannerIcons.Message,
+                                    label = "发短信",
+                                    enabled = true,
+                                    onClick = { onSendSms(sms) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                email != null -> ResultAction(
+                                    icon = ScannerIcons.Mail,
+                                    label = "写邮件",
+                                    enabled = true,
+                                    onClick = { onSendEmail(email) },
                                     modifier = Modifier.weight(1f),
                                 )
                                 else -> ResultAction(
@@ -429,6 +541,67 @@ private fun WifiDetailCard(
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ContentDetailCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    rows: List<Pair<String, String>>,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalScannerPalette.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(ScannerShapes.Panel)
+            .background(palette.surface)
+            .border(1.dp, palette.hairline, ScannerShapes.Panel)
+            .padding(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = palette.onAccentSoft,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.text,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(ScannerShapes.Tile)
+                .background(palette.surfaceAlt)
+                .border(1.dp, palette.hairline, ScannerShapes.Tile)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            rows.forEach { (label, value) -> InfoRow(label = label, value = value) }
         }
     }
 }

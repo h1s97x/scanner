@@ -1,0 +1,76 @@
+package com.zenkit.scanner.domain
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class ContactActionParserTest {
+
+    @Test
+    fun parsesVCardWithFoldAndCommonFields() {
+        val raw = """
+            BEGIN:VCARD
+            VERSION:3.0
+            FN:张三
+            N:张;三;;;
+            ORG:ZenKit\, Inc.
+            TITLE:工程师
+            item1.TEL;TYPE=CELL:+86 138 0000 0000
+            TEL;TYPE=WORK:010-12345678
+            EMAIL;TYPE=INTERNET:zhangsan@example.com
+            NOTE:第一行
+             续行内容
+            END:VCARD
+        """.trimIndent()
+
+        val info = ContactActionParser.parseVCard(raw)
+        assertNotNull(info)
+        assertEquals("张三", info.name)
+        assertEquals(listOf("+8613800000000", "010-12345678"), info.phones)
+        assertEquals(listOf("zhangsan@example.com"), info.emails)
+        assertEquals("ZenKit, Inc.", info.org)
+        assertEquals("工程师", info.title)
+
+        // 没有 FN 时用 N 拼出姓名
+        val fromN = ContactActionParser.parseVCard("BEGIN:VCARD\nN:李;明;;;\nEND:VCARD")
+        assertNotNull(fromN)
+        assertEquals("明 李", fromN.name)
+    }
+
+    @Test
+    fun rejectsEmptyOrNonVCardContent() {
+        assertNull(ContactActionParser.parseVCard("hello"))
+        assertNull(ContactActionParser.parseVCard("BEGIN:VCARD\nVERSION:3.0\nEND:VCARD"))
+    }
+
+    @Test
+    fun parsesTelNumbers() {
+        assertEquals("+8613800000000", ContactActionParser.parsePhone("TEL:+86 138 0000 0000"))
+        assertEquals("10086", ContactActionParser.parsePhone("tel:10086;ext=1"))
+        assertNull(ContactActionParser.parsePhone("TEL:"))
+        assertNull(ContactActionParser.parsePhone("https://example.com"))
+    }
+
+    @Test
+    fun parsesSmsFormats() {
+        assertEquals(SmsInfo("10086", "查话费"), ContactActionParser.parseSms("SMSTO:10086:查话费"))
+        assertEquals(SmsInfo("10086", null), ContactActionParser.parseSms("SMSTO:10086"))
+        assertEquals(
+            SmsInfo("10086", "查 话费"),
+            ContactActionParser.parseSms("SMS:10086?body=%E6%9F%A5+%E8%AF%9D%E8%B4%B9"),
+        )
+        assertNull(ContactActionParser.parseSms("SMS:"))
+    }
+
+    @Test
+    fun parsesMailtoAndBareEmail() {
+        assertEquals(
+            EmailInfo("hi@example.com", "主题", "正文 内容"),
+            ContactActionParser.parseEmail("MAILTO:hi@example.com?subject=%E4%B8%BB%E9%A2%98&body=%E6%AD%A3%E6%96%87+%E5%86%85%E5%AE%B9"),
+        )
+        assertEquals(EmailInfo("hi@example.com"), ContactActionParser.parseEmail("hi@example.com"))
+        assertNull(ContactActionParser.parseEmail("MAILTO:not-an-email"))
+        assertNull(ContactActionParser.parseEmail("plain text"))
+    }
+}
