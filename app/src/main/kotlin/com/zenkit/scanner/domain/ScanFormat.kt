@@ -16,7 +16,8 @@ enum class ScanFormat(val displayName: String, val kindLabel: String) {
     ITF("ITF", "条形码"),
     CODABAR("Codabar", "条形码"),
     RSS_14("RSS-14", "条形码"),
-    UNKNOWN("未知格式", "码");
+    UNKNOWN("未知格式", "码"),
+    ;
 
     companion object {
         fun fromZxing(name: String?): ScanFormat =

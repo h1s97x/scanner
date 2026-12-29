@@ -54,12 +54,16 @@ class ScannerViewModel(
     private val workScope: CoroutineScope = scope ?: ownScope!!
     private val timer: ScanScheduler = scheduler ?: CoroutineScanScheduler(workScope)
     private var imageJob: Job? = null
+
     /** 展示结果前手电筒是否开启，关闭结果页时据此恢复。 */
     private var torchBeforeResult = false
+
     /** 手电筒自动关闭的定时任务。 */
     private var torchTimeout: ScanCancellable? = null
+
     /** 连续扫码模式下自动回到取景的定时任务。 */
     private var continuousResume: ScanCancellable? = null
+
     /** 设置 / 历史底部面板是否打开；打开期间暂停实时扫描并忽略扫码回调。 */
     private var sheetsOpen = false
 
@@ -353,6 +357,7 @@ class ScannerViewModel(
     companion object {
         /** 手电筒持续开启的默认上限，避免忘记关闭导致耗电与发热。 */
         const val TORCH_TIMEOUT_MS = 60_000L
+
         /** 连续扫码模式下结果轻提示的停留时长，之后自动回到取景。 */
         const val CONTINUOUS_RESUME_DELAY_MS = 1_800L
         private const val ZOOM_EPSILON = 0.01f

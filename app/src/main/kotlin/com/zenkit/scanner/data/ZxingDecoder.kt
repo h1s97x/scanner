@@ -7,7 +7,6 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.ReaderException
-import com.google.zxing.Result as ZxingResult
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.multi.GenericMultipleBarcodeReader
@@ -15,6 +14,7 @@ import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import com.zenkit.scanner.domain.LuminanceFrame
 import com.zenkit.scanner.domain.ScanFormat
 import com.zenkit.scanner.domain.ScanResult
+import com.google.zxing.Result as ZxingResult
 
 /**
  * 本地 ZXing 解码器：只依赖 com.google.zxing:core，不依赖 Google Play 服务或网络。

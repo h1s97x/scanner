@@ -63,101 +63,101 @@ fun PermissionScreen(
                     .padding(horizontal = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-            Spacer(Modifier.height(28.dp))
-            RevealOnEnter(key = revealKey, index = 0, offsetY = 18.dp) {
-                PermissionHeroBadge()
-            }
-            Spacer(Modifier.height(20.dp))
-            RevealOnEnter(key = revealKey, index = 1) {
-                Text(
-                    text = "需要相机权限",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = palette.text,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            RevealOnEnter(key = revealKey, index = 2) {
-                Text(
-                    text = "「扫一扫」需要相机权限来扫描二维码和条形码。识别在本机完成，不上传图片；相册选图使用系统照片选择器，无需额外存储权限。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.body,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(24.dp))
-            RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
-                PermissionInfoCard()
-            }
-            Spacer(Modifier.height(24.dp))
-            RevealOnEnter(key = revealKey, index = 4, modifier = Modifier.fillMaxWidth()) {
-                ScannerPillButton(
-                    text = if (denied) "重新授权" else "允许使用相机",
-                    icon = if (denied) ScannerIcons.Refresh else ScannerIcons.Scan,
-                    onClick = onRequest,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (denied) {
+                Spacer(Modifier.height(28.dp))
+                RevealOnEnter(key = revealKey, index = 0, offsetY = 18.dp) {
+                    PermissionHeroBadge()
+                }
+                Spacer(Modifier.height(20.dp))
+                RevealOnEnter(key = revealKey, index = 1) {
+                    Text(
+                        text = "需要相机权限",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = palette.text,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
-                RevealOnEnter(key = revealKey, index = 5, modifier = Modifier.fillMaxWidth()) {
+                RevealOnEnter(key = revealKey, index = 2) {
+                    Text(
+                        text = "「扫一扫」需要相机权限来扫描二维码和条形码。识别在本机完成，不上传图片；相册选图使用系统照片选择器，无需额外存储权限。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.body,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
+                RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
+                    PermissionInfoCard()
+                }
+                Spacer(Modifier.height(24.dp))
+                RevealOnEnter(key = revealKey, index = 4, modifier = Modifier.fillMaxWidth()) {
                     ScannerPillButton(
-                        text = "前往系统设置开启权限",
-                        icon = ScannerIcons.Settings,
-                        onClick = onOpenSettings,
+                        text = if (denied) "重新授权" else "允许使用相机",
+                        icon = if (denied) ScannerIcons.Refresh else ScannerIcons.Scan,
+                        onClick = onRequest,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (denied) {
+                    Spacer(Modifier.height(10.dp))
+                    RevealOnEnter(key = revealKey, index = 5, modifier = Modifier.fillMaxWidth()) {
+                        ScannerPillButton(
+                            text = "前往系统设置开启权限",
+                            icon = ScannerIcons.Settings,
+                            onClick = onOpenSettings,
+                            primary = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    RevealOnEnter(key = revealKey, index = 6) {
+                        Text(
+                            text = "如果系统不再弹出授权窗口，请到系统设置 → 应用 → 扫一扫 → 权限中开启。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.muted,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                RevealOnEnter(
+                    key = revealKey,
+                    index = if (denied) 7 else 5,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    ScannerPillButton(
+                        text = "从相册选择图片",
+                        icon = ScannerIcons.Album,
+                        onClick = onPickImage,
                         primary = false,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                RevealOnEnter(key = revealKey, index = 6) {
-                    Text(
-                        text = "如果系统不再弹出授权窗口，请到系统设置 → 应用 → 扫一扫 → 权限中开启。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.muted,
-                        textAlign = TextAlign.Center,
-                    )
+                Spacer(Modifier.height(22.dp))
+                RevealOnEnter(key = revealKey, index = if (denied) 8 else 6) {
+                    Row(
+                        modifier = Modifier
+                            .clip(ScannerShapes.Pill)
+                            .background(palette.surfaceAlt)
+                            .border(1.dp, palette.hairline, ScannerShapes.Pill)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = ScannerIcons.Shield,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = palette.onAccentSoft,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "本地识别 · 无网络权限 · 不收集任何数据",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.muted,
+                        )
+                    }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            RevealOnEnter(
-                key = revealKey,
-                index = if (denied) 7 else 5,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ScannerPillButton(
-                    text = "从相册选择图片",
-                    icon = ScannerIcons.Album,
-                    onClick = onPickImage,
-                    primary = false,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(Modifier.height(22.dp))
-            RevealOnEnter(key = revealKey, index = if (denied) 8 else 6) {
-                Row(
-                    modifier = Modifier
-                        .clip(ScannerShapes.Pill)
-                        .background(palette.surfaceAlt)
-                        .border(1.dp, palette.hairline, ScannerShapes.Pill)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = ScannerIcons.Shield,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = palette.onAccentSoft,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "本地识别 · 无网络权限 · 不收集任何数据",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.muted,
-                    )
-                }
-            }
-            Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
