@@ -117,6 +117,16 @@ class ScannerViewModel(
         }
     }
 
+    /** 接收系统分享面板或快捷方式传入的图片：先收起当前结果或选择面板，再立即识别。 */
+    fun scanSharedImage(uri: String) {
+        if (uri.isBlank()) return
+        val current = _state.value
+        if (current.scanningImage) return
+        if (current.result != null) closeResult()
+        if (_state.value.resultOptions.isNotEmpty()) dismissImageResults()
+        scanImage(uri)
+    }
+
     private fun handleMultipleResults(results: List<ScanResult>) {
         when {
             results.isEmpty() -> _state.update {

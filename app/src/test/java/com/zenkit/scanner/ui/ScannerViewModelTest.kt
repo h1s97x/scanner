@@ -656,6 +656,41 @@ class ScannerViewModelTest {
     }
 
     @Test
+    fun sharedImageClosesCurrentOverlaysAndScansImmediately() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        val previous = ScanResult("previous", ScanFormat.QR_CODE)
+        controller.listener!!.onBarcodeScanned(previous)
+        assertEquals(previous, viewModel.state.value.result)
+
+        val shared = ScanResult("shared", ScanFormat.CODE_128)
+        scanner.outcome = ImageScanOutcome.Found(shared)
+        viewModel.scanSharedImage("content://media/external/images/1")
+        assertEquals(shared, viewModel.state.value.result)
+        assertEquals("content://media/external/images/1", scanner.sources.last())
+
+        // 处于一图多码选择面板时，分享进来的图片同样直接识别并收起面板
+        val first = ScanResult("first", ScanFormat.QR_CODE)
+        val second = ScanResult("second", ScanFormat.QR_CODE)
+        viewModel.closeResult()
+        scanner.outcome = ImageScanOutcome.Multiple(listOf(first, second))
+        viewModel.scanImage("content://media/picker/11")
+        assertTrue(viewModel.state.value.resultOptions.isNotEmpty())
+
+        val sharedAgain = ScanResult("shared-again", ScanFormat.QR_CODE)
+        scanner.outcome = ImageScanOutcome.Found(sharedAgain)
+        viewModel.scanSharedImage("content://media/external/images/2")
+        assertTrue(viewModel.state.value.resultOptions.isEmpty())
+        assertEquals(sharedAgain, viewModel.state.value.result)
+        assertEquals("content://media/external/images/2", scanner.sources.last())
+
+        // 空地址不触发识别
+        val count = scanner.sources.size
+        viewModel.scanSharedImage("  ")
+        assertEquals(count, scanner.sources.size)
+    }
+
+    @Test
     fun dismissingMultipleImageResultsRestoresScanningAndIgnoresLiveBarcodes() {
         val scheduler = ManualScheduler()
         val viewModel = newViewModel(scheduler)
