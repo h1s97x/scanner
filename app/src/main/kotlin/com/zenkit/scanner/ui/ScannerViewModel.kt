@@ -48,6 +48,8 @@ class ScannerViewModel(
     private var torchBeforeResult = false
     /** 手电筒自动关闭的定时任务。 */
     private var torchTimeout: ScanCancellable? = null
+    /** 连续扫码模式下自动回到取景的定时任务。 */
+    private var continuousResume: ScanCancellable? = null
 
     init {
         controller.listener = this
@@ -57,6 +59,7 @@ class ScannerViewModel(
     override fun onCleared() {
         imageJob?.cancel()
         cancelTorchTimeout()
+        cancelContinuousResume()
         ownScope?.cancel()
         controller.release()
     }
@@ -75,6 +78,7 @@ class ScannerViewModel(
     fun retryCamera() {
         torchBeforeResult = false
         cancelTorchTimeout()
+        cancelContinuousResume()
         _state.update { it.copy(cameraError = null, cameraReady = false, hasFlashUnit = false, torchOn = false, zoomRatio = 1f, maxZoomRatio = 1f) }
         controller.setZoomRatio(1f)
         // 先同步关闭引擎内的手电筒请求，避免重试绑定相机时又按旧请求点亮
@@ -104,6 +108,7 @@ class ScannerViewModel(
 
     fun closeResult() {
         val current = _state.value
+        cancelContinuousResume()
         if (current.result == null) return
         val restoreTorch = torchBeforeResult && current.hasFlashUnit && current.cameraReady
         torchBeforeResult = false
@@ -123,6 +128,7 @@ class ScannerViewModel(
         val normalized = settings.normalized()
         val current = _state.value.settings
         if (normalized == current) return
+        if (!normalized.continuousMode) cancelContinuousResume()
         _state.update { it.copy(settings = normalized) }
         settingsStore.save(normalized)
         controller.setScanConfig(normalized.toScanConfig())
@@ -174,6 +180,7 @@ class ScannerViewModel(
 
     override fun onCameraUnavailable(message: String) {
         cancelTorchTimeout()
+        cancelContinuousResume()
         _state.update {
             it.copy(
                 cameraReady = false,
@@ -195,6 +202,7 @@ class ScannerViewModel(
     private fun showResult(result: ScanResult) {
         torchBeforeResult = _state.value.torchOn
         cancelTorchTimeout()
+        cancelContinuousResume()
         controller.setTorch(false)
         controller.setScanningEnabled(false)
         _state.update {
@@ -205,6 +213,17 @@ class ScannerViewModel(
                 cameraError = null,
             )
         }
+        if (_state.value.settings.continuousMode) {
+            continuousResume = timer.schedule(CONTINUOUS_RESUME_DELAY_MS) {
+                continuousResume = null
+                if (_state.value.result != null) closeResult()
+            }
+        }
+    }
+
+    private fun cancelContinuousResume() {
+        continuousResume?.cancel()
+        continuousResume = null
     }
 
     private fun scheduleTorchTimeout() {
@@ -226,6 +245,8 @@ class ScannerViewModel(
     companion object {
         /** 手电筒持续开启的默认上限，避免忘记关闭导致耗电与发热。 */
         const val TORCH_TIMEOUT_MS = 60_000L
+        /** 连续扫码模式下结果轻提示的停留时长，之后自动回到取景。 */
+        const val CONTINUOUS_RESUME_DELAY_MS = 1_800L
         private const val ZOOM_EPSILON = 0.01f
 
         fun factory(

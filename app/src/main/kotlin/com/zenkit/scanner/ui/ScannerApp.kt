@@ -35,6 +35,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -62,8 +64,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -73,9 +77,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.domain.PermissionPolicy
 import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.ui.components.PreviewColors
 import com.zenkit.scanner.ui.components.ScannerIcons
 import com.zenkit.scanner.ui.components.ScannerLoadingBar
 import com.zenkit.scanner.ui.components.ScannerMotion
+import com.zenkit.scanner.ui.components.pressClickable
 import com.zenkit.scanner.ui.components.rememberScannerHaptics
 import com.zenkit.scanner.ui.theme.LocalScannerPalette
 import com.zenkit.scanner.ui.theme.ScannerShapes
@@ -212,7 +218,7 @@ private fun ScannerContent(
         }
 
         AnimatedVisibility(
-            visible = result != null,
+            visible = result != null && !state.settings.continuousMode,
             enter = fadeIn(tween(220, easing = ScannerMotion.StandardEasing)) +
                 slideInVertically(tween(340, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 12 },
             exit = fadeOut(tween(180, easing = ScannerMotion.StandardEasing)) +
@@ -242,6 +248,27 @@ private fun ScannerContent(
                         if (!shareText(context, current.shareText)) viewModel.notify("无法分享此内容")
                     },
                     onScanAgain = viewModel::closeResult,
+                )
+            }
+        }
+
+        // 连续扫码模式：轻提示，不遮挡取景，定时自动回到扫描
+        AnimatedVisibility(
+            visible = result != null && state.settings.continuousMode,
+            enter = fadeIn(tween(180, easing = ScannerMotion.StandardEasing)) +
+                slideInVertically(tween(300, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 4 },
+            exit = fadeOut(tween(140, easing = ScannerMotion.StandardEasing)) +
+                slideOutVertically(tween(220, easing = ScannerMotion.StandardEasing)) { full -> full / 6 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 148.dp),
+        ) {
+            val current = shownResult
+            if (current != null) {
+                ContinuousResultBanner(
+                    rawText = current.rawText,
+                    onDismiss = viewModel::closeResult,
                 )
             }
         }
@@ -350,6 +377,62 @@ private fun ScannerContent(
                 dismissActionContentColor = palette.muted,
             )
         }
+    }
+}
+
+@Composable
+private fun ContinuousResultBanner(
+    rawText: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .widthIn(max = 460.dp)
+            .fillMaxWidth()
+            .clip(ScannerShapes.Row)
+            .pressClickable(pressedScale = 0.97f, onClick = onDismiss)
+            .background(Color(0xF2242427))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), ScannerShapes.Row)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(PreviewColors.Accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = ScannerIcons.Check,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = PreviewColors.OnAccent,
+            )
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "识别成功 · 即将继续扫码",
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = rawText,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.74f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "点按继续",
+            style = MaterialTheme.typography.labelSmall,
+            color = PreviewColors.Accent,
+        )
     }
 }
 

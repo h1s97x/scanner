@@ -170,6 +170,24 @@ fun ScannerSettingsSheet(
                     }
                 }
             }
+            SettingSection(
+                title = "连续扫码",
+                hint = "识别成功后轻提示并自动回到取景，适合连续扫描多个码",
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingChip(
+                        label = if (normalized.continuousMode) "已开启" else "未开启",
+                        selected = normalized.continuousMode,
+                        onClick = {
+                            onSettingsChange(normalized.copy(continuousMode = !normalized.continuousMode))
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             Spacer(Modifier.height(22.dp))
 
             ScannerPillButton(

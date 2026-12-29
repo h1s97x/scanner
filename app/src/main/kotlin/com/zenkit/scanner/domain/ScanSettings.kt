@@ -30,6 +30,7 @@ data class ScanSettings(
     val frameHeight: Int = ScanConfig.DEFAULT_FRAME_HEIGHT,
     val minIntervalMs: Long = ScanConfig.DEFAULT_MIN_INTERVAL_MS,
     val viewfinderCrop: Float = ScanConfig.DEFAULT_VIEWFINDER_CROP,
+    val continuousMode: Boolean = false,
 ) {
     fun normalized(): ScanSettings = copy(
         frameWidth = frameWidth.coerceIn(480, 3840),

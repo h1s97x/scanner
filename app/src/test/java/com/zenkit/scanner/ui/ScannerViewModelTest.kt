@@ -470,6 +470,49 @@ class ScannerViewModelTest {
     }
 
     @Test
+    fun continuousModeAutoResumesAfterResultDelay() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.updateSettings(ScanSettings(continuousMode = true))
+        viewModel.toggleTorch()
+        assertTrue(scheduler.pending.isNotEmpty())
+
+        controller.calls.clear()
+        val result = ScanResult("https://example.com/1", ScanFormat.QR_CODE)
+        controller.listener!!.onBarcodeScanned(result)
+        assertEquals(result, viewModel.state.value.result)
+        assertFalse(viewModel.state.value.torchOn)
+        val resume = scheduler.pending.last()
+        assertEquals(ScannerViewModel.CONTINUOUS_RESUME_DELAY_MS, resume.first)
+
+        assertTrue(scheduler.runNext())
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:false", "setScanningEnabled:false", "setTorch:true", "setScanningEnabled:true"), controller.calls)
+    }
+
+    @Test
+    fun continuousResumeCancelledByManualCloseOrDisabling() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.updateSettings(ScanSettings(continuousMode = true))
+        controller.listener!!.onBarcodeScanned(ScanResult("a", ScanFormat.QR_CODE))
+
+        // 手动关闭结果页后不再残留计时
+        viewModel.closeResult()
+        assertTrue(scheduler.pending.isEmpty())
+
+        // 出现结果后关闭连续模式会取消自动恢复
+        controller.listener!!.onBarcodeScanned(ScanResult("b", ScanFormat.QR_CODE))
+        assertEquals(1, scheduler.pending.size)
+        viewModel.updateSettings(ScanSettings(continuousMode = false))
+        assertTrue(scheduler.pending.isEmpty())
+        assertNotNull(viewModel.state.value.result)
+    }
+
+    @Test
     fun zoomRatioClampedToDeviceRangeAndIgnoredBeforeReady() {
         val viewModel = newViewModel()
         controller.calls.clear()
