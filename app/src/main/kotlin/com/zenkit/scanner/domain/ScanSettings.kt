@@ -11,7 +11,7 @@ data class ScanConfig(
         frameWidth = frameWidth.coerceIn(480, 3840),
         frameHeight = frameHeight.coerceIn(480, 2160),
         minIntervalMs = minIntervalMs.coerceIn(80L, 1000L),
-        viewfinderCrop = viewfinderCrop.coerceIn(0.4f, 1f),
+        viewfinderCrop = normalizeCrop(viewfinderCrop, DEFAULT_VIEWFINDER_CROP),
     )
 
     companion object {
@@ -36,7 +36,7 @@ data class ScanSettings(
         frameWidth = frameWidth.coerceIn(480, 3840),
         frameHeight = frameHeight.coerceIn(480, 2160),
         minIntervalMs = minIntervalMs.coerceIn(80L, 1000L),
-        viewfinderCrop = viewfinderCrop.coerceIn(0.4f, 1f),
+        viewfinderCrop = normalizeCrop(viewfinderCrop, ScanConfig.DEFAULT_VIEWFINDER_CROP),
     )
 
     fun toScanConfig(): ScanConfig =
@@ -52,6 +52,10 @@ data class ScanSettings(
         val CROP_OPTIONS = listOf(0.70f, 0.82f, 0.92f)
     }
 }
+
+/** 非有限值（NaN / Infinite）回退默认值，避免裁切尺寸计算出错导致整帧无法解码。 */
+private fun normalizeCrop(value: Float, fallback: Float): Float =
+    if (value.isFinite()) value.coerceIn(0.4f, 1f) else fallback
 
 /** 扫描设置存储抽象；默认实现走 SharedPreferences，单测使用内存实现。 */
 interface ScanSettingsStore {

@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ContactActionParserTest {
 
@@ -53,6 +54,28 @@ class ContactActionParserTest {
     }
 
     @Test
+    fun handlesMixedCaseTelPrefixAndDuplicatePhones() {
+        val info = ContactActionParser.parseVCard(
+            "BEGIN:VCARD\nTEL;TYPE=CELL:Tel:+86 138\nTEL:TEL:+86138\nEMAIL:bad-email\nEND:VCARD",
+        )
+        assertNotNull(info)
+        assertEquals(listOf("+86138"), info.phones)
+        assertTrue(info.emails.isEmpty())
+        assertEquals("+86999888", ContactActionParser.parsePhone("Tel:+86 999 888"))
+    }
+
+    @Test
+    fun unescapesVCardTextInSinglePass() {
+        val info = ContactActionParser.parseVCard(
+            "BEGIN:VCARD\nFN:Line1\\nLine2\nORG:Path\\\\n\nTITLE:A\\;B\\,C\nN:C:\\temp\r\nEND:VCARD",
+        )
+        assertNotNull(info)
+        assertEquals("Line1\nLine2", info.name)
+        assertEquals("Path\\n", info.org)
+        assertEquals("A;B,C", info.title)
+    }
+
+    @Test
     fun parsesSmsFormats() {
         assertEquals(SmsInfo("10086", "查话费"), ContactActionParser.parseSms("SMSTO:10086:查话费"))
         assertEquals(SmsInfo("10086", null), ContactActionParser.parseSms("SMSTO:10086"))
@@ -61,6 +84,10 @@ class ContactActionParserTest {
             ContactActionParser.parseSms("SMS:10086?body=%E6%9F%A5+%E8%AF%9D%E8%B4%B9"),
         )
         assertNull(ContactActionParser.parseSms("SMS:"))
+        // 非法百分号编码回退原文，不抛异常
+        assertEquals(SmsInfo("10086", "%E4%ZZ"), ContactActionParser.parseSms("SMS:10086?body=%E4%ZZ"))
+        assertEquals(SmsInfo("10086", null), ContactActionParser.parseSms("SMS:10086?body=   "))
+        assertNull(ContactActionParser.parseSms("SMSTO:   :body"))
     }
 
     @Test
@@ -72,5 +99,8 @@ class ContactActionParserTest {
         assertEquals(EmailInfo("hi@example.com"), ContactActionParser.parseEmail("hi@example.com"))
         assertNull(ContactActionParser.parseEmail("MAILTO:not-an-email"))
         assertNull(ContactActionParser.parseEmail("plain text"))
+        assertEquals(EmailInfo("hi@example.com"), ContactActionParser.parseEmail("MAILTO:bad,a@b,hi@example.com"))
+        assertEquals(EmailInfo("hi@example.com", null, null), ContactActionParser.parseEmail("mailto:hi@example.com?subject=&body="))
+        assertNull(ContactActionParser.parseEmail("MAILTO:"))
     }
 }

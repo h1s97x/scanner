@@ -63,7 +63,7 @@ object ContactActionParser {
                         .joinToString(" ")
                         .takeIf { it.isNotBlank() }
                 }
-                "TEL" -> normalizePhone(value.removePrefix("tel:").removePrefix("TEL:"))
+                "TEL" -> normalizePhone(value)
                     ?.let { if (it !in phones) phones += it }
                 "EMAIL" -> value.takeIf { emailPattern.matches(it) }
                     ?.let { if (it !in emails) emails += it }
@@ -144,16 +144,35 @@ object ContactActionParser {
     }
 
     private fun normalizePhone(raw: String): String? {
-        val cleaned = raw.trim().filterNot { it.isWhitespace() }
+        val trimmed = raw.trim().let { if (it.startsWith("tel:", ignoreCase = true)) it.substring(4) else it }
+        val cleaned = trimmed.filterNot { it.isWhitespace() }
         return cleaned.takeIf { it.isNotEmpty() && it.any(Char::isDigit) }
     }
 
-    private fun unescape(value: String): String = value
-        .replace("\\n", "\n")
-        .replace("\\N", "\n")
-        .replace("\\,", ",")
-        .replace("\\;", ";")
-        .replace("\\\\", "\\")
+    private fun unescape(value: String): String {
+        if (!value.contains('\\')) return value
+        val out = StringBuilder(value.length)
+        var index = 0
+        while (index < value.length) {
+            val ch = value[index]
+            if (ch == '\\' && index + 1 < value.length) {
+                val next = value[index + 1]
+                when (next) {
+                    'n', 'N' -> out.append('\n')
+                    ',', ';', '\\' -> out.append(next)
+                    else -> {
+                        out.append('\\')
+                        out.append(next)
+                    }
+                }
+                index += 2
+            } else {
+                out.append(ch)
+                index++
+            }
+        }
+        return out.toString()
+    }
 
     private fun decodeComponent(value: String): String =
         runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
