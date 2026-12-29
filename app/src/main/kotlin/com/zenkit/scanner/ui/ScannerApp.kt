@@ -244,7 +244,7 @@ private fun ScannerContent(
         }
 
         AnimatedVisibility(
-            visible = result != null && !state.settings.continuousMode,
+            visible = result != null && !state.continuousPreview,
             enter = fadeIn(tween(220, easing = ScannerMotion.StandardEasing)) +
                 slideInVertically(tween(340, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 12 },
             exit = fadeOut(tween(180, easing = ScannerMotion.StandardEasing)) +
@@ -302,7 +302,7 @@ private fun ScannerContent(
 
         // 连续扫码模式：轻提示，不遮挡取景，定时自动回到扫描
         AnimatedVisibility(
-            visible = result != null && state.settings.continuousMode,
+            visible = result != null && state.continuousPreview,
             enter = fadeIn(tween(180, easing = ScannerMotion.StandardEasing)) +
                 slideInVertically(tween(300, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 4 },
             exit = fadeOut(tween(140, easing = ScannerMotion.StandardEasing)) +

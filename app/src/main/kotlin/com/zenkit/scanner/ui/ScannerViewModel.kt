@@ -172,7 +172,7 @@ class ScannerViewModel(
         if (current.result == null) return
         val restoreTorch = torchBeforeResult && current.hasFlashUnit && current.cameraReady
         torchBeforeResult = false
-        _state.update { it.copy(result = null, torchOn = restoreTorch) }
+        _state.update { it.copy(result = null, torchOn = restoreTorch, continuousPreview = false) }
         if (restoreTorch) {
             controller.setTorch(true)
             scheduleTorchTimeout()
@@ -282,16 +282,18 @@ class ScannerViewModel(
     private fun presentResult(result: ScanResult, autoResume: Boolean = true) {
         val nextHistory = ScanHistory.prepend(_state.value.history, result)
         historyStore.save(nextHistory)
+        val continuousPreview = autoResume && _state.value.settings.continuousMode
         _state.update {
             it.copy(
                 result = result,
+                continuousPreview = continuousPreview,
                 resultOptions = emptyList(),
                 torchOn = false,
                 scanningImage = false,
                 history = nextHistory,
             )
         }
-        if (autoResume && _state.value.settings.continuousMode) {
+        if (continuousPreview) {
             continuousResume = timer.schedule(CONTINUOUS_RESUME_DELAY_MS) {
                 continuousResume = null
                 if (_state.value.result != null) closeResult()

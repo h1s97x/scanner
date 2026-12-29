@@ -132,6 +132,7 @@ class ScannerViewModelTest {
         val state = viewModel.state.value
 
         assertNull(state.result)
+        assertFalse(state.continuousPreview)
         assertFalse(state.torchOn)
         assertFalse(state.hasFlashUnit)
         assertFalse(state.cameraReady)
@@ -487,12 +488,14 @@ class ScannerViewModelTest {
         val result = ScanResult("https://example.com/1", ScanFormat.QR_CODE)
         controller.listener!!.onBarcodeScanned(result)
         assertEquals(result, viewModel.state.value.result)
+        assertTrue(viewModel.state.value.continuousPreview)
         assertFalse(viewModel.state.value.torchOn)
         val resume = scheduler.pending.last()
         assertEquals(ScannerViewModel.CONTINUOUS_RESUME_DELAY_MS, resume.first)
 
         assertTrue(scheduler.runNext())
         assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.continuousPreview)
         assertTrue(viewModel.state.value.torchOn)
         assertEquals(listOf("setTorch:false", "setScanningEnabled:false", "setTorch:true", "setScanningEnabled:true"), controller.calls)
     }
@@ -615,6 +618,7 @@ class ScannerViewModelTest {
 
         viewModel.openHistory(saved)
         assertEquals(saved, viewModel.state.value.result)
+        assertFalse(viewModel.state.value.continuousPreview)
         assertTrue(scheduler.pending.isEmpty())
 
         // 历史打开后手动关闭依然恢复手电筒状态

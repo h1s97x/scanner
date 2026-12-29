@@ -5,6 +5,8 @@ import com.zenkit.scanner.domain.ScanSettings
 
 data class ScannerUiState(
     val result: ScanResult? = null,
+    /** 当前结果是否以连续扫码轻提示展示并自动回到取景；历史回看为 false，展示完整结果页。 */
+    val continuousPreview: Boolean = false,
     /** 一图多码待选择的候选结果；非空时展示选择面板。 */
     val resultOptions: List<ScanResult> = emptyList(),
     val torchOn: Boolean = false,
