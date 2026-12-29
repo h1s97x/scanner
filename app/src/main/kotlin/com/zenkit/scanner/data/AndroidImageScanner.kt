@@ -29,8 +29,12 @@ class AndroidImageScanner(
             val bitmap = decodeBitmap(Uri.parse(uri))
                 ?: return@withContext ImageScanOutcome.Failed("无法读取所选图片，请更换一张重试")
             try {
-                val result = decodeWithRotations(bitmap)
-                if (result != null) ImageScanOutcome.Found(result) else ImageScanOutcome.NotFound
+                val results = decodeWithRotations(bitmap)
+                when {
+                    results.isEmpty() -> ImageScanOutcome.NotFound
+                    results.size == 1 -> ImageScanOutcome.Found(results.first())
+                    else -> ImageScanOutcome.Multiple(results)
+                }
             } finally {
                 bitmap.recycle()
             }
@@ -41,7 +45,7 @@ class AndroidImageScanner(
         }
     }
 
-    private fun decodeWithRotations(bitmap: Bitmap): ScanResult? {
+    private fun decodeWithRotations(bitmap: Bitmap): List<ScanResult> {
         val argb = if (bitmap.config == Bitmap.Config.ARGB_8888) {
             bitmap
         } else {
@@ -62,23 +66,23 @@ class AndroidImageScanner(
                         true,
                     )
                 }
-                val result = decodeBitmap(candidate)
+                val results = decodeBitmap(candidate)
                 if (candidate !== argb) candidate.recycle()
-                if (result != null) return result
+                if (results.isNotEmpty()) return results
             }
-            return null
+            return emptyList()
         } finally {
             if (argb !== bitmap) argb.recycle()
         }
     }
 
-    private fun decodeBitmap(bitmap: Bitmap): ScanResult? {
+    private fun decodeBitmap(bitmap: Bitmap): List<ScanResult> {
         val width = bitmap.width
         val height = bitmap.height
-        if (width <= 0 || height <= 0) return null
+        if (width <= 0 || height <= 0) return emptyList()
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        return decoder.decodeRgb(pixels, width, height)
+        return decoder.decodeAllRgb(pixels, width, height)
     }
 
     private fun decodeBitmap(uri: Uri): Bitmap? =

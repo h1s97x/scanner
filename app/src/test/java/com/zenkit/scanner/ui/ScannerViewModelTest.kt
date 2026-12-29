@@ -622,4 +622,66 @@ class ScannerViewModelTest {
         assertNull(viewModel.state.value.result)
         assertTrue(scheduler.pending.isEmpty())
     }
+
+    @Test
+    fun multipleImageResultsRequireSelectionAndRecordChosenOne() {
+        val store = InMemoryScanHistoryStore()
+        val viewModel = newViewModel(historyStore = store)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.calls.clear()
+        val first = ScanResult("first", ScanFormat.QR_CODE)
+        val second = ScanResult("second", ScanFormat.CODE_128)
+        scanner.outcome = ImageScanOutcome.Multiple(listOf(first, second))
+
+        viewModel.scanImage("content://media/picker/9")
+        assertEquals(listOf(first, second), viewModel.state.value.resultOptions)
+        assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.scanningImage)
+        assertFalse(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:false", "setScanningEnabled:false"), controller.calls)
+        assertTrue(store.load().isEmpty())
+
+        viewModel.selectImageResult(first)
+        assertTrue(viewModel.state.value.resultOptions.isEmpty())
+        assertEquals(first, viewModel.state.value.result)
+        assertEquals(listOf(first), viewModel.state.value.history)
+        assertEquals(listOf(first), store.load())
+
+        controller.calls.clear()
+        viewModel.closeResult()
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:true", "setScanningEnabled:true"), controller.calls)
+    }
+
+    @Test
+    fun dismissingMultipleImageResultsRestoresScanningAndIgnoresLiveBarcodes() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        scanner.outcome = ImageScanOutcome.Multiple(
+            listOf(ScanResult("a", ScanFormat.QR_CODE), ScanResult("b", ScanFormat.QR_CODE)),
+        )
+        viewModel.scanImage("content://media/picker/10")
+        assertTrue(viewModel.state.value.resultOptions.isNotEmpty())
+
+        // 选择面板展示期间忽略相机扫码回调
+        controller.listener!!.onBarcodeScanned(ScanResult("live", ScanFormat.QR_CODE))
+        assertNull(viewModel.state.value.result)
+
+        controller.calls.clear()
+        viewModel.dismissImageResults()
+        assertTrue(viewModel.state.value.resultOptions.isEmpty())
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:true", "setScanningEnabled:true"), controller.calls)
+        assertTrue(scheduler.pending.isNotEmpty())
+
+        // 面板已关闭后再调用关闭无副作用
+        controller.calls.clear()
+        viewModel.dismissImageResults()
+        assertTrue(controller.calls.isEmpty())
+    }
 }

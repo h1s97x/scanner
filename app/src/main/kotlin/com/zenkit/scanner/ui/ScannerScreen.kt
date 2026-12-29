@@ -142,9 +142,10 @@ fun ScannerScreen(
             .background(PreviewColors.Backdrop),
     ) {
         val side = minOf(maxWidth * 0.74f, maxHeight * 0.46f, 280.dp)
-        val scanningActive = state.cameraReady && state.result == null && !state.scanningImage
-        val controlsEnabled = state.cameraError == null && state.result == null && !state.scanningImage
-        val gestureEnabled = state.cameraReady && state.result == null && !state.scanningImage
+        val overlayOpen = state.result != null || state.resultOptions.isNotEmpty()
+        val scanningActive = state.cameraReady && !overlayOpen && !state.scanningImage
+        val controlsEnabled = state.cameraError == null && !overlayOpen && !state.scanningImage
+        val gestureEnabled = state.cameraReady && !overlayOpen && !state.scanningImage
 
         AndroidView(
             factory = { previewView },

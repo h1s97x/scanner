@@ -78,7 +78,7 @@ class ScannerViewModel(
 
     fun toggleTorch() {
         val current = _state.value
-        if (!current.cameraReady || !current.hasFlashUnit || current.result != null) return
+        if (!current.cameraReady || !current.hasFlashUnit || current.result != null || current.resultOptions.isNotEmpty()) return
         val next = !current.torchOn
         _state.update { it.copy(torchOn = next) }
         controller.setTorch(next)
@@ -99,13 +99,14 @@ class ScannerViewModel(
     /** 相册选图识别；识别中或已有结果时忽略重复请求。 */
     fun scanImage(uri: String) {
         val current = _state.value
-        if (current.scanningImage || current.result != null) return
+        if (current.scanningImage || current.result != null || current.resultOptions.isNotEmpty()) return
         _state.update { it.copy(scanningImage = true) }
         imageJob = workScope.launch {
             val outcome = runCatching { imageScanner.scan(uri) }
                 .getOrElse { ImageScanOutcome.Failed("图片识别失败，请更换一张重试") }
             when (outcome) {
                 is ImageScanOutcome.Found -> showResult(outcome.result)
+                is ImageScanOutcome.Multiple -> handleMultipleResults(outcome.results)
                 ImageScanOutcome.NotFound -> _state.update {
                     it.copy(scanningImage = false, message = "未在图片中识别到二维码或条形码")
                 }
@@ -114,6 +115,41 @@ class ScannerViewModel(
                 }
             }
         }
+    }
+
+    private fun handleMultipleResults(results: List<ScanResult>) {
+        when {
+            results.isEmpty() -> _state.update {
+                it.copy(scanningImage = false, message = "未在图片中识别到二维码或条形码")
+            }
+            results.size == 1 -> showResult(results.first())
+            else -> {
+                torchBeforeResult = _state.value.torchOn
+                pauseScanning()
+                _state.update { it.copy(scanningImage = false, torchOn = false, resultOptions = results) }
+            }
+        }
+    }
+
+    /** 从一图多码候选里选定一条结果并展示。 */
+    fun selectImageResult(result: ScanResult) {
+        if (_state.value.resultOptions.isEmpty()) return
+        presentResult(result)
+    }
+
+    /** 关闭一图多码选择面板，回到取景。 */
+    fun dismissImageResults() {
+        val current = _state.value
+        if (current.resultOptions.isEmpty()) return
+        val restoreTorch = torchBeforeResult && current.hasFlashUnit && current.cameraReady
+        torchBeforeResult = false
+        cancelContinuousResume()
+        _state.update { it.copy(resultOptions = emptyList(), torchOn = restoreTorch) }
+        if (restoreTorch) {
+            controller.setTorch(true)
+            scheduleTorchTimeout()
+        }
+        controller.setScanningEnabled(true)
     }
 
     fun closeResult() {
@@ -137,7 +173,7 @@ class ScannerViewModel(
     /** 从历史列表打开某条结果：不触发连续模式的自动恢复倒计时。 */
     fun openHistory(result: ScanResult) {
         val current = _state.value
-        if (current.scanningImage) return
+        if (current.scanningImage || current.resultOptions.isNotEmpty()) return
         showResult(result, autoResume = false)
     }
 
@@ -160,7 +196,7 @@ class ScannerViewModel(
     /** 双指变焦：限制在设备支持的倍率区间内。 */
     fun setZoomRatio(ratio: Float) {
         val current = _state.value
-        if (!current.cameraReady || current.result != null) return
+        if (!current.cameraReady || current.result != null || current.resultOptions.isNotEmpty()) return
         val max = current.maxZoomRatio.coerceAtLeast(1f)
         val clamped = ratio.coerceIn(1f, max)
         if (kotlin.math.abs(clamped - current.zoomRatio) < ZOOM_EPSILON) return
@@ -171,7 +207,7 @@ class ScannerViewModel(
     /** 点击取景画面触发自动对焦/测光。 */
     fun focusAt(normalizedX: Float, normalizedY: Float) {
         val current = _state.value
-        if (!current.cameraReady || current.result != null) return
+        if (!current.cameraReady || current.result != null || current.resultOptions.isNotEmpty()) return
         controller.focusAt(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f))
     }
 
@@ -218,21 +254,24 @@ class ScannerViewModel(
 
     override fun onBarcodeScanned(result: ScanResult) {
         val current = _state.value
-        if (current.result != null || current.scanningImage) return
+        if (current.result != null || current.scanningImage || current.resultOptions.isNotEmpty()) return
         showResult(result)
     }
 
-    private fun showResult(result: ScanResult, autoResume: Boolean = true) {
-        torchBeforeResult = _state.value.torchOn
+    private fun pauseScanning() {
         cancelTorchTimeout()
         cancelContinuousResume()
         controller.setTorch(false)
         controller.setScanningEnabled(false)
+    }
+
+    private fun presentResult(result: ScanResult, autoResume: Boolean = true) {
         val nextHistory = ScanHistory.prepend(_state.value.history, result)
         historyStore.save(nextHistory)
         _state.update {
             it.copy(
                 result = result,
+                resultOptions = emptyList(),
                 torchOn = false,
                 scanningImage = false,
                 cameraError = null,
@@ -245,6 +284,12 @@ class ScannerViewModel(
                 if (_state.value.result != null) closeResult()
             }
         }
+    }
+
+    private fun showResult(result: ScanResult, autoResume: Boolean = true) {
+        torchBeforeResult = _state.value.torchOn
+        pauseScanning()
+        presentResult(result, autoResume)
     }
 
     private fun cancelContinuousResume() {

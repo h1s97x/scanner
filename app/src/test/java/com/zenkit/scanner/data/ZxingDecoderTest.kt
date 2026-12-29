@@ -111,5 +111,37 @@ class ZxingDecoderTest {
         assertNull(decoder.decode(LuminanceFrame(32, 32, ByteArray(32 * 32) { 0xFF.toByte() })))
         assertNull(decoder.decodeRgb(IntArray(16 * 16), 16, 16))
         assertNull(decoder.decodeRgb(IntArray(16 * 16) { 0xFF000000.toInt() }, 16, 16))
+        assertTrue(decoder.decodeAllRgb(IntArray(16 * 16) { -1 }, 16, 16).isEmpty())
+    }
+
+    @Test
+    fun decodesMultipleQrCodesFromSingleImage() {
+        val size = 260
+        val gap = 24
+        val contents = listOf("FIRST-CODE", "SECOND-CODE")
+        val matrices = contents.map { encode(it, BarcodeFormat.QR_CODE, width = size, height = size) }
+        val width = size * matrices.size + gap * (matrices.size + 1)
+        val height = size + gap * 2
+        val pixels = IntArray(width * height) { -1 }
+        matrices.forEachIndexed { index, matrix ->
+            val offsetX = gap + index * (size + gap)
+            for (y in 0 until matrix.height) {
+                for (x in 0 until matrix.width) {
+                    if (matrix.get(x, y)) pixels[(y + gap) * width + offsetX + x] = 0xFF000000.toInt()
+                }
+            }
+        }
+
+        val results = decoder.decodeAllRgb(pixels, width, height)
+        assertEquals(contents.toSet(), results.map { it.rawText }.toSet())
+        assertTrue(results.all { it.format == ScanFormat.QR_CODE })
+
+        // 单码图片也走多码入口时返回唯一结果
+        val (singlePixels, singleWidth, singleHeight) =
+            encode("ONLY-ONE", BarcodeFormat.QR_CODE).toArgbPixels(quiet = 4)
+        assertEquals(
+            listOf("ONLY-ONE"),
+            decoder.decodeAllRgb(singlePixels, singleWidth, singleHeight).map { it.rawText },
+        )
     }
 }

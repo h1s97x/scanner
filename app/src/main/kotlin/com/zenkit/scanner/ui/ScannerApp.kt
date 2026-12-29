@@ -171,6 +171,9 @@ private fun ScannerContent(
     BackHandler(enabled = result != null) {
         viewModel.closeResult()
     }
+    BackHandler(enabled = state.resultOptions.isNotEmpty()) {
+        viewModel.dismissImageResults()
+    }
 
     val cameraAccess = PermissionPolicy.hasCameraAccess(grants)
     val snackbarBottom by animateDpAsState(
@@ -271,6 +274,20 @@ private fun ScannerContent(
                     onDismiss = viewModel::closeResult,
                 )
             }
+        }
+
+        // 一图多码：从候选结果中选择一条查看
+        AnimatedVisibility(
+            visible = state.resultOptions.isNotEmpty(),
+            enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)),
+            exit = fadeOut(tween(ScannerMotion.FAST_MS, easing = ScannerMotion.StandardEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ResultSelectionSheet(
+                options = state.resultOptions,
+                onSelect = viewModel::selectImageResult,
+                onDismiss = viewModel::dismissImageResults,
+            )
         }
 
         AnimatedVisibility(

@@ -5,6 +5,8 @@ import com.zenkit.scanner.domain.ScanSettings
 
 data class ScannerUiState(
     val result: ScanResult? = null,
+    /** 一图多码待选择的候选结果；非空时展示选择面板。 */
+    val resultOptions: List<ScanResult> = emptyList(),
     val torchOn: Boolean = false,
     val hasFlashUnit: Boolean = false,
     val cameraReady: Boolean = false,

@@ -7,8 +7,11 @@ import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.ReaderException
+import com.google.zxing.Result as ZxingResult
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.multi.GenericMultipleBarcodeReader
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import com.zenkit.scanner.domain.LuminanceFrame
 import com.zenkit.scanner.domain.ScanFormat
 import com.zenkit.scanner.domain.ScanResult
@@ -60,6 +63,43 @@ class ZxingDecoder {
         require(width > 0 && height > 0) { "图片尺寸必须为正数" }
         require(pixels.size == width * height) { "像素数量与尺寸不匹配" }
         return decodeSource(RGBLuminanceSource(width, height, pixels))
+    }
+
+    /**
+     * 识别一张图片中的全部条码：先尝试多码识别（通用多码 + 多二维码），
+     * 结果按「格式 + 内容」去重；多码模式无结果时回退到单码解码。
+     */
+    fun decodeAllRgb(pixels: IntArray, width: Int, height: Int): List<ScanResult> {
+        require(width > 0 && height > 0) { "图片尺寸必须为正数" }
+        require(pixels.size == width * height) { "像素数量与尺寸不匹配" }
+        val source = RGBLuminanceSource(width, height, pixels)
+        val binarizers = listOf(HybridBinarizer(source), GlobalHistogramBinarizer(source))
+        for (binarizer in binarizers) {
+            val bitmap = BinaryBitmap(binarizer)
+            val collected = mutableListOf<ScanResult>()
+            collectMulti(collected) {
+                GenericMultipleBarcodeReader(MultiFormatReader().apply { setHints(hints) })
+                    .decodeMultiple(bitmap, hints)
+            }
+            collectMulti(collected) { QRCodeMultiReader().decodeMultiple(bitmap, hints) }
+            if (collected.isNotEmpty()) return collected
+        }
+        return listOfNotNull(decodeSource(source))
+    }
+
+    private fun collectMulti(target: MutableList<ScanResult>, decode: () -> Array<ZxingResult>?) {
+        try {
+            decode()?.forEach { decoded ->
+                val text = decoded.text
+                if (text.isNullOrBlank()) return@forEach
+                val candidate = ScanResult(text, ScanFormat.fromZxing(decoded.barcodeFormat?.name))
+                if (target.none { it.rawText == candidate.rawText && it.format == candidate.format }) {
+                    target += candidate
+                }
+            }
+        } catch (_: ReaderException) {
+            // 当前策略没有识别到多码，继续尝试下一种
+        }
     }
 
     private fun decodeSource(source: com.google.zxing.LuminanceSource): ScanResult? {
