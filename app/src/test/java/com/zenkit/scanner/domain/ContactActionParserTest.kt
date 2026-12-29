@@ -40,6 +40,25 @@ class ContactActionParserTest {
     }
 
     @Test
+    fun exposesPrimaryContactFieldsAndFirstWinsDuplicates() {
+        val info = ContactActionParser.parseVCard(
+            "BEGIN:VCARD\nFN:甲\nFN:乙\nN:张;三;;;\nORG:First\nORG:Second\nTITLE:One\nTITLE:Two\n" +
+                "TEL:+8613800000000\nTEL:+8613900000000\nEMAIL:a@b.com\nEMAIL:c@d.com\nEND:VCARD",
+        )
+        assertNotNull(info)
+        assertEquals("甲", info.name)
+        assertEquals("+8613800000000", info.primaryPhone)
+        assertEquals("a@b.com", info.primaryEmail)
+        assertEquals("First", info.org)
+        assertEquals("One", info.title)
+        assertTrue(!info.isEmpty)
+
+        val empty = ContactInfo()
+        assertNull(empty.primaryPhone)
+        assertNull(empty.primaryEmail)
+    }
+
+    @Test
     fun rejectsEmptyOrNonVCardContent() {
         assertNull(ContactActionParser.parseVCard("hello"))
         assertNull(ContactActionParser.parseVCard("BEGIN:VCARD\nVERSION:3.0\nEND:VCARD"))
@@ -87,7 +106,9 @@ class ContactActionParserTest {
         // 非法百分号编码回退原文，不抛异常
         assertEquals(SmsInfo("10086", "%E4%ZZ"), ContactActionParser.parseSms("SMS:10086?body=%E4%ZZ"))
         assertEquals(SmsInfo("10086", null), ContactActionParser.parseSms("SMS:10086?body=   "))
+        assertEquals(SmsInfo("10086", null), ContactActionParser.parseSms("SMSTO:10086:   "))
         assertNull(ContactActionParser.parseSms("SMSTO:   :body"))
+        assertNull(ContactActionParser.parseSms("https://example.com"))
     }
 
     @Test

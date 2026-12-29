@@ -76,6 +76,7 @@ private class ManualScheduler : ScanScheduler {
 
     private val tasks = mutableListOf<Task>()
     val pending: List<Pair<Long, () -> Unit>> get() = tasks.filter { !it.cancelled }.map { it.delayMs to it.action }
+    val actions: List<() -> Unit> get() = tasks.map { it.action }
     val lastDelayMs: Long get() = tasks.last().delayMs
 
     override fun schedule(delayMs: Long, action: () -> Unit): ScanCancellable =
@@ -153,6 +154,41 @@ class ScannerViewModelTest {
 
         bindCamera(hasFlashUnit = false)
         assertFalse(viewModel.state.value.hasFlashUnit)
+    }
+
+    @Test
+    fun cameraRebindWithoutFlashTurnsOffTorchAndCancelsTimeout() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        assertEquals(1, scheduler.pending.size)
+        controller.calls.clear()
+
+        bindCamera(hasFlashUnit = false)
+        val state = viewModel.state.value
+        assertTrue(state.cameraReady)
+        assertFalse(state.hasFlashUnit)
+        assertFalse(state.torchOn)
+        assertEquals(listOf("setTorch:false"), controller.calls)
+        assertTrue(scheduler.pending.isEmpty())
+    }
+
+    @Test
+    fun defaultInMemoryStoresAreUsedWhenNotProvided() {
+        val viewModel = ScannerViewModel(
+            controller = controller,
+            imageScanner = scanner,
+            scope = CoroutineScope(Dispatchers.Unconfined),
+        )
+        bindCamera()
+        val result = ScanResult("default-store", ScanFormat.QR_CODE)
+        scanner.outcome = ImageScanOutcome.Found(result)
+
+        viewModel.scanImage("content://media/picker/21")
+
+        assertEquals(result, viewModel.state.value.result)
+        assertEquals(listOf(result), viewModel.state.value.history)
     }
 
     @Test
@@ -303,6 +339,22 @@ class ScannerViewModelTest {
         assertFalse(viewModel.state.value.torchOn)
         assertEquals("手电筒已自动关闭", viewModel.state.value.message)
         assertEquals(listOf("setTorch:false"), controller.calls)
+    }
+
+    @Test
+    fun staleTorchTimeoutIgnoredAfterManualOff() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        viewModel.toggleTorch()
+        controller.calls.clear()
+
+        // 模拟调度器取消与执行并发交错：已取消任务的迟到回调不得改写状态
+        scheduler.actions.last().invoke()
+        assertFalse(viewModel.state.value.torchOn)
+        assertNull(viewModel.state.value.message)
+        assertTrue(controller.calls.isEmpty())
     }
 
     @Test
@@ -648,6 +700,55 @@ class ScannerViewModelTest {
         viewModel.closeResult()
         assertNull(viewModel.state.value.result)
         assertTrue(scheduler.pending.isEmpty())
+    }
+
+    @Test
+    fun multipleImageResultsWithZeroOrOneItemAreHandled() {
+        val store = InMemoryScanHistoryStore()
+        val viewModel = newViewModel(historyStore = store)
+
+        scanner.outcome = ImageScanOutcome.Multiple(emptyList())
+        viewModel.scanImage("content://media/picker/14")
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.resultOptions.isEmpty())
+        assertFalse(viewModel.state.value.scanningImage)
+        assertEquals("未在图片中识别到二维码或条形码", viewModel.state.value.message)
+        assertTrue(store.load().isEmpty())
+        viewModel.consumeMessage()
+
+        val single = ScanResult("single", ScanFormat.QR_CODE)
+        scanner.outcome = ImageScanOutcome.Multiple(listOf(single))
+        viewModel.scanImage("content://media/picker/15")
+        assertEquals(single, viewModel.state.value.result)
+        assertTrue(viewModel.state.value.resultOptions.isEmpty())
+        assertFalse(viewModel.state.value.scanningImage)
+        assertEquals(listOf(single), viewModel.state.value.history)
+        assertEquals(listOf(single), store.load())
+    }
+
+    @Test
+    fun onClearedCancelsPendingWorkAndReleasesController() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        val gate = CompletableDeferred<ImageScanOutcome>()
+        scanner.gate = gate
+        viewModel.scanImage("content://media/picker/16")
+        assertTrue(viewModel.state.value.scanningImage)
+        assertTrue(scheduler.pending.isNotEmpty())
+
+        val onCleared = ScannerViewModel::class.java.getDeclaredMethod("onCleared")
+        onCleared.isAccessible = true
+        onCleared.invoke(viewModel)
+
+        assertTrue(scheduler.pending.isEmpty())
+        assertEquals("release", controller.calls.last())
+        assertNull(controller.listener)
+        // 已取消的识别任务即使迟完成也不再回写结果
+        gate.complete(ImageScanOutcome.Found(ScanResult("late", ScanFormat.QR_CODE)))
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.history.isEmpty())
     }
 
     @Test
