@@ -5,23 +5,46 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -30,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -46,6 +72,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.domain.PermissionPolicy
+import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.ui.components.ScannerIcons
+import com.zenkit.scanner.ui.components.ScannerLoadingBar
+import com.zenkit.scanner.ui.components.ScannerMotion
+import com.zenkit.scanner.ui.components.rememberScannerHaptics
 import com.zenkit.scanner.ui.theme.LocalScannerPalette
 import com.zenkit.scanner.ui.theme.ScannerShapes
 import com.zenkit.scanner.ui.theme.ScannerTheme
@@ -70,6 +101,7 @@ private fun ScannerContent(
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val haptics = rememberScannerHaptics()
 
     var grants by remember { mutableStateOf(readGrants(context)) }
     var denied by remember { mutableStateOf(false) }
@@ -111,60 +143,115 @@ private fun ScannerContent(
         val message = state.message
         if (message != null) {
             viewModel.consumeMessage()
+            snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
         }
     }
 
-    BackHandler(enabled = state.result != null) {
+    val result = state.result
+    // 识别成功反馈：系统确认触感 + 短提示音（失败时静默忽略，不影响结果展示）
+    LaunchedEffect(result) {
+        if (result != null) {
+            haptics.confirm()
+            playSuccessBeep()
+        }
+    }
+
+    // 结果页退场动画期间保留最后一条结果
+    var lastResult by remember { mutableStateOf<ScanResult?>(null) }
+    SideEffect { if (result != null) lastResult = result }
+    val shownResult = result ?: lastResult
+
+    BackHandler(enabled = result != null) {
         viewModel.closeResult()
     }
 
     val cameraAccess = PermissionPolicy.hasCameraAccess(grants)
+    val snackbarBottom by animateDpAsState(
+        targetValue = if (result != null) 92.dp else 132.dp,
+        animationSpec = tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing),
+        label = "snackbarBottom",
+    )
 
     Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
-        if (!cameraAccess) {
-            PermissionScreen(
-                denied = denied,
-                onRequest = { permissionLauncher.launch(permissions) },
-                onOpenSettings = { openAppSettings(context) },
-                onPickImage = { launchImagePicker() },
-            )
-        } else {
-            ScannerScreen(
-                state = state,
-                controller = controller,
-                viewModel = viewModel,
-                onPickImage = { launchImagePicker() },
-            )
+        AnimatedContent(
+            targetState = cameraAccess,
+            transitionSpec = {
+                (
+                    fadeIn(tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing)) +
+                        scaleIn(
+                            initialScale = 0.985f,
+                            animationSpec = tween(ScannerMotion.SLOW_MS, easing = ScannerMotion.StandardEasing),
+                        )
+                    ) togetherWith
+                    (
+                        fadeOut(tween(ScannerMotion.FAST_MS, easing = ScannerMotion.StandardEasing)) +
+                            scaleOut(
+                                targetScale = 0.985f,
+                                animationSpec = tween(ScannerMotion.FAST_MS, easing = ScannerMotion.StandardEasing),
+                            )
+                        )
+            },
+            label = "accessGate",
+        ) { hasCamera ->
+            if (!hasCamera) {
+                PermissionScreen(
+                    denied = denied,
+                    onRequest = { permissionLauncher.launch(permissions) },
+                    onOpenSettings = { openAppSettings(context) },
+                    onPickImage = { launchImagePicker() },
+                )
+            } else {
+                ScannerScreen(
+                    state = state,
+                    controller = controller,
+                    viewModel = viewModel,
+                    onPickImage = { launchImagePicker() },
+                )
+            }
         }
 
-        val result = state.result
-        if (result != null) {
-            ResultScreen(
-                result = result,
-                onBack = viewModel::closeResult,
-                onCopy = {
-                    if (copyToClipboard(context, result.rawText)) {
-                        viewModel.notify("已复制到剪贴板")
-                    } else {
-                        viewModel.notify("复制失败，请长按内容手动复制")
-                    }
-                },
-                onOpenLink = {
-                    val url = result.webUrl
-                    when {
-                        url == null -> viewModel.notify("当前内容不是网页链接")
-                        !openLink(context, url) -> viewModel.notify("没有可用的浏览器打开此链接")
-                    }
-                },
-                onShare = {
-                    if (!shareText(context, result.shareText)) viewModel.notify("无法分享此内容")
-                },
-                onScanAgain = viewModel::closeResult,
-            )
+        AnimatedVisibility(
+            visible = result != null,
+            enter = fadeIn(tween(220, easing = ScannerMotion.StandardEasing)) +
+                slideInVertically(tween(340, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 12 },
+            exit = fadeOut(tween(180, easing = ScannerMotion.StandardEasing)) +
+                slideOutVertically(tween(260, easing = ScannerMotion.StandardEasing)) { full -> full / 16 },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val current = shownResult
+            if (current != null) {
+                ResultScreen(
+                    result = current,
+                    onBack = viewModel::closeResult,
+                    onCopy = {
+                        if (copyToClipboard(context, current.rawText)) {
+                            viewModel.notify("已复制到剪贴板")
+                        } else {
+                            viewModel.notify("复制失败，请长按内容手动复制")
+                        }
+                    },
+                    onOpenLink = {
+                        val url = current.webUrl
+                        when {
+                            url == null -> viewModel.notify("当前内容不是网页链接")
+                            !openLink(context, url) -> viewModel.notify("没有可用的浏览器打开此链接")
+                        }
+                    },
+                    onShare = {
+                        if (!shareText(context, current.shareText)) viewModel.notify("无法分享此内容")
+                    },
+                    onScanAgain = viewModel::closeResult,
+                )
+            }
         }
 
-        if (state.scanningImage) {
+        AnimatedVisibility(
+            visible = state.scanningImage,
+            enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)),
+            exit = fadeOut(tween(ScannerMotion.FAST_MS)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -173,21 +260,75 @@ private fun ScannerContent(
             ) {
                 Column(
                     modifier = Modifier
-                        .clip(ScannerShapes.Card)
+                        .padding(horizontal = 32.dp)
+                        .widthIn(max = 300.dp)
+                        .fillMaxWidth()
+                        .animateEnterExit(
+                            enter = fadeIn(tween(220)) + scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = tween(280, easing = ScannerMotion.EmphasizedEasing),
+                            ),
+                            exit = fadeOut(tween(140)) + scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = tween(ScannerMotion.FAST_MS),
+                            ),
+                        )
+                        .clip(ScannerShapes.Panel)
                         .background(palette.surfaceHigh)
-                        .padding(horizontal = 28.dp, vertical = 22.dp),
+                        .border(1.dp, palette.hairline, ScannerShapes.Panel)
+                        .padding(horizontal = 24.dp, vertical = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CircularProgressIndicator(
-                        color = palette.accent,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(32.dp),
+                    val transition = rememberInfiniteTransition(label = "imageScanPulse")
+                    val pulse by transition.animateFloat(
+                        initialValue = 0.92f,
+                        targetValue = 1.05f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "imageScanPulseValue",
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .graphicsLayer {
+                                scaleX = pulse
+                                scaleY = pulse
+                            }
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(listOf(palette.accentSoft, palette.accentSoftEnd)),
+                            )
+                            .border(1.dp, palette.accent.copy(alpha = 0.16f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = ScannerIcons.Scan,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            tint = palette.onAccentSoft,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         text = "正在识别图片…",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleMedium,
                         color = palette.text,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "正在本机解码，请稍候",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    ScannerLoadingBar(
+                        track = palette.track,
+                        color = palette.accent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp),
                     )
                 }
             }
@@ -198,16 +339,24 @@ private fun ScannerContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(16.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = snackbarBottom),
         ) { data ->
             Snackbar(
                 snackbarData = data,
-                containerColor = palette.text,
-                contentColor = palette.background,
-                shape = RoundedCornerShape(12.dp),
+                shape = ScannerShapes.Snackbar,
+                containerColor = palette.snackbar,
+                contentColor = palette.onSnackbar,
+                actionColor = palette.snackbarAction,
+                dismissActionContentColor = palette.muted,
             )
         }
     }
+}
+
+private fun playSuccessBeep() {
+    val tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60) }.getOrNull() ?: return
+    runCatching { tone.startTone(ToneGenerator.TONE_PROP_BEEP, 90) }
+    Handler(Looper.getMainLooper()).postDelayed({ runCatching { tone.release() } }, 220)
 }
 
 private fun readGrants(context: Context): Set<String> =
