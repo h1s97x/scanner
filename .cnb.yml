@@ -5,7 +5,7 @@
 
 main:
   push:
-    # 推送到 main 触发：编译并运行单元测试（共享库 zenkit-common 走 JitPack 坐标解析）
+    # 推送到 main 触发：编译、运行单元测试并做 ktlint 静态检查（共享库 zenkit-common 走 JitPack 坐标解析）
     - name: build-and-test
       docker:
         build:
@@ -17,7 +17,7 @@ main:
           script: |
             set -e
             chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest :app:assembleDebug \
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck \
               --no-daemon --console=plain
     # push 到 main 后自动同步到 GitHub（h1s97x/scanner）
     # 凭据（GITHUB_USERNAME / GITHUB_TOKEN）存放在密钥仓库 secret-env，通过 imports 引用
