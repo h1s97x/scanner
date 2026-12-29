@@ -1,16 +1,24 @@
 package com.zenkit.scanner.ui
 
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,18 +33,20 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,21 +61,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zenkit.scanner.camera.ScanCameraController
+import com.zenkit.scanner.ui.components.PreviewColors
 import com.zenkit.scanner.ui.components.ScannerIcons
+import com.zenkit.scanner.ui.components.ScannerMotion
+import com.zenkit.scanner.ui.components.ScannerPillButton
+import com.zenkit.scanner.ui.components.pressClickable
 import com.zenkit.scanner.ui.theme.ScannerShapes
-
-private val ScannerBackdrop = Color(0xFF0B0B0C)
-private val ScannerAccent = Color(0xFFFF9A45)
-private val ScannerOnAccent = Color(0xFF1D1D1D)
 
 /**
  * 取景扫码页：CameraX 预览 + 中央取景框与往返扫描线 + 相册/手电筒操作。
@@ -88,17 +97,30 @@ fun ScannerScreen(
         onDispose { controller.detach() }
     }
 
+    // 错误卡片退场动画期间保留最后一条错误信息
+    var lastError by remember { mutableStateOf<String?>(null) }
+    SideEffect { state.cameraError?.let { lastError = it } }
+
+    val previewAlpha by animateFloatAsState(
+        targetValue = if (state.cameraReady) 1f else 0f,
+        animationSpec = tween(ScannerMotion.SLOW_MS, easing = ScannerMotion.StandardEasing),
+        label = "previewAlpha",
+    )
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(ScannerBackdrop),
+            .background(PreviewColors.Backdrop),
     ) {
         val side = minOf(maxWidth * 0.74f, 280.dp)
         val scanningActive = state.cameraReady && state.result == null && !state.scanningImage
+        val controlsEnabled = state.cameraError == null && state.result == null && !state.scanningImage
 
         AndroidView(
             factory = { previewView },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = previewAlpha },
         )
 
         ScanOverlay(
@@ -114,43 +136,100 @@ fun ScannerScreen(
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xD9000000), Color(0x66000000), Color.Transparent),
+                        listOf(Color(0xE6000000), Color(0x80000000), Color.Transparent),
                     ),
                 )
                 .statusBarsPadding()
                 .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 24.dp),
         ) {
-            Text(
-                text = "扫一扫",
-                style = MaterialTheme.typography.headlineLarge,
-                color = Color.White,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "扫一扫",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = Color.White,
+                )
+                Spacer(Modifier.weight(1f))
+                AnimatedVisibility(
+                    visible = state.cameraError == null,
+                    enter = fadeIn(tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing)),
+                    exit = fadeOut(tween(ScannerMotion.FAST_MS)),
+                ) {
+                    ScannerStatusChip(ready = state.cameraReady, scanning = scanningActive)
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "扫描二维码或条形码，也支持从相册选图识别",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.76f),
+                color = Color.White.copy(alpha = 0.78f),
             )
         }
 
         // 取景框下方提示 / 相机启动中
-        val hintText = when {
-            state.cameraError != null -> null
-            !state.cameraReady -> "正在打开相机…"
-            else -> "将二维码或条形码放入框内，即可自动识别"
+        AnimatedVisibility(
+            visible = state.cameraError == null,
+            enter = fadeIn(tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing)),
+            exit = fadeOut(tween(ScannerMotion.FAST_MS)),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = side / 2 + 30.dp),
+        ) {
+            AnimatedContent(
+                targetState = state.cameraReady,
+                transitionSpec = {
+                    fadeIn(tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing)) togetherWith
+                        fadeOut(tween(ScannerMotion.FAST_MS))
+                },
+                label = "hint",
+            ) { ready ->
+                Row(
+                    modifier = Modifier
+                        .clip(ScannerShapes.Pill)
+                        .background(Color(0x59000000))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), ScannerShapes.Pill)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (ready) {
+                        Icon(
+                            imageVector = ScannerIcons.Scan,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = PreviewColors.Accent,
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(13.dp),
+                            color = PreviewColors.Accent,
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (ready) "将二维码或条形码放入框内，即可自动识别" else "正在打开相机…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.9f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
-        if (hintText != null) {
-            Text(
-                text = hintText,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(y = side / 2 + 32.dp)
-                    .padding(horizontal = 24.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.9f),
-                textAlign = TextAlign.Center,
-            )
-        }
+
+        // 底部操作区渐变衬底
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(180.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0x99000000), Color(0xD9000000)),
+                    ),
+                ),
+        )
 
         // 底部操作：相册 / 手电筒
         Row(
@@ -166,7 +245,7 @@ fun ScannerScreen(
                 icon = ScannerIcons.Album,
                 label = "相册",
                 active = false,
-                enabled = !state.scanningImage,
+                enabled = controlsEnabled,
                 onClick = onPickImage,
             )
             RoundControl(
@@ -177,29 +256,64 @@ fun ScannerScreen(
                     else -> "手电筒"
                 },
                 active = state.torchOn,
-                enabled = state.cameraReady && state.hasFlashUnit,
+                enabled = controlsEnabled && state.cameraReady && state.hasFlashUnit,
                 onClick = viewModel::toggleTorch,
             )
         }
 
         // 相机不可用错误卡片
-        val error = state.cameraError
-        if (error != null) {
+        AnimatedVisibility(
+            visible = state.cameraError != null,
+            enter = fadeIn(tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing)),
+            exit = fadeOut(tween(ScannerMotion.FAST_MS)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val message = state.cameraError ?: lastError ?: "无法打开相机"
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xCC000000)),
+                    .background(Color(0xD9000000)),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
                     modifier = Modifier
                         .padding(horizontal = 28.dp)
                         .widthIn(max = 320.dp)
-                        .clip(ScannerShapes.Card)
-                        .background(Color(0xF22A2A2D))
+                        .fillMaxWidth()
+                        .animateEnterExit(
+                            enter = fadeIn(tween(ScannerMotion.MEDIUM_MS)) + scaleIn(
+                                initialScale = 0.92f,
+                                animationSpec = tween(
+                                    durationMillis = ScannerMotion.MEDIUM_MS,
+                                    easing = ScannerMotion.EmphasizedEasing,
+                                ),
+                            ),
+                            exit = fadeOut(tween(ScannerMotion.FAST_MS)) + scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = tween(ScannerMotion.FAST_MS),
+                            ),
+                        )
+                        .clip(ScannerShapes.Panel)
+                        .background(PreviewColors.Card)
+                        .border(1.dp, PreviewColors.CardHairline, ScannerShapes.Panel)
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF3D2523)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = ScannerIcons.Alert,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
+                            tint = Color(0xFFFFA199),
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                     Text(
                         text = "相机暂时不可用",
                         style = MaterialTheme.typography.titleMedium,
@@ -207,36 +321,93 @@ fun ScannerScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = error,
+                        text = message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFB8B8BC),
+                        color = Color(0xFFC7C7CC),
                         textAlign = TextAlign.Center,
                     )
-                    Spacer(Modifier.height(18.dp))
-                    Button(
+                    Spacer(Modifier.height(20.dp))
+                    ScannerPillButton(
+                        text = "重试",
+                        icon = ScannerIcons.Refresh,
                         onClick = viewModel::retryCamera,
-                        shape = ScannerShapes.Pill,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ScannerAccent,
-                            contentColor = ScannerOnAccent,
-                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(ScannerShapes.Pill)
+                            .pressClickable(pressedScale = 0.94f, onClick = onPickImage)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "重试",
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 18.dp),
+                        Icon(
+                            imageVector = ScannerIcons.Album,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = PreviewColors.Accent,
                         )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = onPickImage) {
+                        Spacer(Modifier.width(7.dp))
                         Text(
                             text = "从相册选择图片",
                             style = MaterialTheme.typography.labelLarge,
-                            color = ScannerAccent,
+                            color = PreviewColors.Accent,
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ScannerStatusChip(
+    ready: Boolean,
+    scanning: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val label = when {
+        !ready -> "启动中"
+        scanning -> "扫描中"
+        else -> "已暂停"
+    }
+    val transition = rememberInfiniteTransition(label = "statusPulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "statusPulseAlpha",
+    )
+    val dotAlpha = if (scanning) pulse else if (ready) 0.55f else 0.8f
+    Row(
+        modifier = modifier
+            .clip(ScannerShapes.Pill)
+            .background(if (scanning) Color(0x33FF9A45) else Color.White.copy(alpha = 0.12f))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), ScannerShapes.Pill)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .graphicsLayer { alpha = dotAlpha }
+                .clip(CircleShape)
+                .background(if (scanning) PreviewColors.Accent else Color.White),
+        )
+        Spacer(Modifier.width(6.dp))
+        AnimatedContent(
+            targetState = label,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "statusLabel",
+        ) { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.92f),
+            )
         }
     }
 }
@@ -248,31 +419,38 @@ private fun RoundControl(
     active: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val background by animateColorAsState(
+        targetValue = if (active) PreviewColors.Accent else Color.White.copy(alpha = 0.16f),
+        animationSpec = tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing),
+        label = "roundControlBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (active) PreviewColors.Accent else Color.White.copy(alpha = 0.22f),
+        animationSpec = tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing),
+        label = "roundControlBorder",
+    )
+    val iconTint = when {
+        active -> PreviewColors.OnAccent
+        enabled -> Color.White
+        else -> Color.White.copy(alpha = 0.38f)
+    }
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
                 .size(58.dp)
                 .clip(CircleShape)
-                .background(
-                    when {
-                        active -> ScannerAccent
-                        else -> Color.White.copy(alpha = 0.16f)
-                    },
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+                .pressClickable(enabled = enabled, pressedScale = 0.90f, onClick = onClick)
+                .background(background)
+                .border(1.dp, borderColor, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 modifier = Modifier.size(27.dp),
-                tint = when {
-                    active -> ScannerOnAccent
-                    enabled -> Color.White
-                    else -> Color.White.copy(alpha = 0.38f)
-                },
+                tint = iconTint,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -321,12 +499,12 @@ private fun ScanOverlay(
             addRect(Rect(0f, 0f, size.width, size.height))
             addPath(framePath)
         }
-        drawPath(dim, Color(0x99000000))
+        drawPath(dim, Color(0xA6000000))
 
         // 取景框细边线
         drawPath(
             path = framePath,
-            color = Color(0x33FFFFFF),
+            color = Color(0x38FFFFFF),
             style = Stroke(width = 1.dp.toPx()),
         )
 
@@ -336,14 +514,14 @@ private fun ScanOverlay(
         val cap = StrokeCap.Round
         val right = left + frameSide
         val bottom = top + frameSide
-        drawLine(ScannerAccent, Offset(left, top + corner), Offset(left, top), stroke, cap = cap)
-        drawLine(ScannerAccent, Offset(left, top), Offset(left + corner, top), stroke, cap = cap)
-        drawLine(ScannerAccent, Offset(right - corner, top), Offset(right, top), stroke, cap = cap)
-        drawLine(ScannerAccent, Offset(right, top), Offset(right, top + corner), stroke, cap = cap)
-        drawLine(ScannerAccent, Offset(right, bottom - corner), Offset(right, bottom), stroke, cap = cap)
-        drawLine(ScannerAccent, Offset(right, bottom), Offset(right - corner, bottom), stroke, cap = cap)
-        drawLine(ScannerAccent, Offset(left + corner, bottom), Offset(left, bottom), stroke, cap = cap)
-        drawLine(ScannerAccent, Offset(left, bottom), Offset(left, bottom - corner), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(left, top + corner), Offset(left, top), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(left, top), Offset(left + corner, top), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(right - corner, top), Offset(right, top), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(right, top), Offset(right, top + corner), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(right, bottom - corner), Offset(right, bottom), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(right, bottom), Offset(right - corner, bottom), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(left + corner, bottom), Offset(left, bottom), stroke, cap = cap)
+        drawLine(PreviewColors.Accent, Offset(left, bottom), Offset(left, bottom - corner), stroke, cap = cap)
 
         // 往返扫描线 + 上方拖尾光晕
         val lineY = top + 14.dp.toPx() + (frameSide - 28.dp.toPx()) * progress
@@ -351,7 +529,7 @@ private fun ScanOverlay(
         val glowInset = 18.dp.toPx()
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(ScannerAccent.copy(alpha = 0f), ScannerAccent.copy(alpha = 0.22f)),
+                colors = listOf(PreviewColors.Accent.copy(alpha = 0f), PreviewColors.Accent.copy(alpha = 0.24f)),
                 startY = lineY - glowHeight,
                 endY = lineY,
             ),
@@ -359,7 +537,7 @@ private fun ScanOverlay(
             size = Size(frameSide - glowInset * 2, glowHeight),
         )
         drawLine(
-            color = ScannerAccent,
+            color = PreviewColors.Accent,
             start = Offset(left + 20.dp.toPx(), lineY),
             end = Offset(right - 20.dp.toPx(), lineY),
             strokeWidth = 2.5.dp.toPx(),
