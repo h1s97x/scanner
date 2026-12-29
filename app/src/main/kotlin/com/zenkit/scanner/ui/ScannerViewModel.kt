@@ -37,6 +37,8 @@ class ScannerViewModel(
         if (scope == null) CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) else null
     private val workScope: CoroutineScope = scope ?: ownScope!!
     private var imageJob: Job? = null
+    /** 展示结果前手电筒是否开启，关闭结果页时据此恢复。 */
+    private var torchBeforeResult = false
 
     init {
         controller.listener = this
@@ -52,14 +54,17 @@ class ScannerViewModel(
 
     fun toggleTorch() {
         val current = _state.value
-        if (!current.cameraReady || !current.hasFlashUnit) return
+        if (!current.cameraReady || !current.hasFlashUnit || current.result != null) return
         val next = !current.torchOn
         _state.update { it.copy(torchOn = next) }
         controller.setTorch(next)
     }
 
     fun retryCamera() {
+        torchBeforeResult = false
         _state.update { it.copy(cameraError = null, cameraReady = false, hasFlashUnit = false, torchOn = false) }
+        // 先同步关闭引擎内的手电筒请求，避免重试绑定相机时又按旧请求点亮
+        controller.setTorch(false)
         controller.retry()
     }
 
@@ -84,8 +89,12 @@ class ScannerViewModel(
     }
 
     fun closeResult() {
-        if (_state.value.result == null) return
-        _state.update { it.copy(result = null) }
+        val current = _state.value
+        if (current.result == null) return
+        val restoreTorch = torchBeforeResult && current.hasFlashUnit && current.cameraReady
+        torchBeforeResult = false
+        _state.update { it.copy(result = null, torchOn = restoreTorch) }
+        if (restoreTorch) controller.setTorch(true)
         controller.setScanningEnabled(true)
     }
 
@@ -131,6 +140,7 @@ class ScannerViewModel(
     }
 
     private fun showResult(result: ScanResult) {
+        torchBeforeResult = _state.value.torchOn
         controller.setTorch(false)
         controller.setScanningEnabled(false)
         _state.update {

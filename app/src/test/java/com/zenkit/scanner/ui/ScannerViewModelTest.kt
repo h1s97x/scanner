@@ -172,6 +172,75 @@ class ScannerViewModelTest {
     }
 
     @Test
+    fun closeResultRestoresTorchThatWasOnBeforeScan() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.calls.clear()
+
+        controller.listener!!.onBarcodeScanned(ScanResult("https://example.com/scan", ScanFormat.QR_CODE))
+        assertFalse(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:false", "setScanningEnabled:false"), controller.calls)
+
+        controller.calls.clear()
+        viewModel.closeResult()
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:true", "setScanningEnabled:true"), controller.calls)
+
+        // 恢复只发生一次
+        controller.calls.clear()
+        viewModel.closeResult()
+        assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun closeResultRestoresTorchAfterAlbumScan() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.calls.clear()
+        scanner.outcome = ImageScanOutcome.Found(ScanResult("album", ScanFormat.CODE_128))
+
+        viewModel.scanImage("content://media/picker/8")
+        assertFalse(viewModel.state.value.torchOn)
+        assertNotNull(viewModel.state.value.result)
+
+        controller.calls.clear()
+        viewModel.closeResult()
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:true", "setScanningEnabled:true"), controller.calls)
+    }
+
+    @Test
+    fun closeResultSkipsTorchRestoreWhenCameraLostFlash() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.listener!!.onBarcodeScanned(ScanResult("hello", ScanFormat.QR_CODE))
+        controller.listener!!.onCameraUnavailable("相机已断开")
+        controller.calls.clear()
+
+        viewModel.closeResult()
+        assertNull(viewModel.state.value.result)
+        assertFalse(viewModel.state.value.torchOn)
+        assertEquals(listOf("setScanningEnabled:true"), controller.calls)
+    }
+
+    @Test
+    fun torchToggleIgnoredWhileResultVisible() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        controller.listener!!.onBarcodeScanned(ScanResult("hello", ScanFormat.QR_CODE))
+        controller.calls.clear()
+
+        viewModel.toggleTorch()
+        assertFalse(viewModel.state.value.torchOn)
+        assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
     fun cameraUnavailableShowsErrorAndRetryClearsIt() {
         val viewModel = newViewModel()
         bindCamera(hasFlashUnit = true)
@@ -186,7 +255,7 @@ class ScannerViewModelTest {
 
         controller.calls.clear()
         viewModel.retryCamera()
-        assertEquals("retry", controller.calls.single())
+        assertEquals(listOf("setTorch:false", "retry"), controller.calls)
         assertNull(viewModel.state.value.cameraError)
         assertFalse(viewModel.state.value.cameraReady)
     }
