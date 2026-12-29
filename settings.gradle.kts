@@ -9,14 +9,17 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        mavenLocal()
-        maven { url = uri("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/") }
-        google()
-        maven { url = uri("https://plugins.gradle.org/m2/") }
         maven {
             url = uri("https://jitpack.io")
             content { includeGroup("com.github.h1s97x") }
         }
+        mavenLocal()
+        maven {
+            url = uri("https://mirrors.cloud.tencent.com/nexus/repository/maven-public/")
+            content { excludeGroup("com.github.h1s97x") }
+        }
+        google()
+        maven { url = uri("https://plugins.gradle.org/m2/") }
     }
 }
 
