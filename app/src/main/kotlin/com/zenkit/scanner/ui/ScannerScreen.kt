@@ -111,7 +111,9 @@ fun ScannerScreen(
     var lastError by remember { mutableStateOf<String?>(null) }
     SideEffect { state.cameraError?.let { lastError = it } }
     var showSettings by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
     BackHandler(enabled = showSettings) { showSettings = false }
+    BackHandler(enabled = !showSettings && showHistory) { showHistory = false }
 
     // 点击对焦提示圈
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -213,6 +215,23 @@ fun ScannerScreen(
                     color = Color.White,
                 )
                 Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .pressClickable(pressedScale = 0.92f, onClick = { showHistory = true }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = ScannerIcons.History,
+                        contentDescription = "扫描历史",
+                        modifier = Modifier.size(19.dp),
+                        tint = Color.White.copy(alpha = 0.92f),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -469,6 +488,25 @@ fun ScannerScreen(
                 settings = state.settings,
                 onSettingsChange = viewModel::updateSettings,
                 onDismiss = { showSettings = false },
+            )
+        }
+
+        // 扫描历史面板
+        AnimatedVisibility(
+            visible = showHistory,
+            enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)) +
+                slideInVertically(tween(320, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 8 },
+            exit = fadeOut(tween(160, easing = ScannerMotion.StandardEasing)) +
+                slideOutVertically(tween(240, easing = ScannerMotion.StandardEasing)) { full -> full / 10 },
+        ) {
+            ScanHistorySheet(
+                history = state.history,
+                onSelect = { item ->
+                    showHistory = false
+                    viewModel.openHistory(item)
+                },
+                onClear = viewModel::clearHistory,
+                onDismiss = { showHistory = false },
             )
         }
     }

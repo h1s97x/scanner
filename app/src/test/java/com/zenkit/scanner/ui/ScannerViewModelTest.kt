@@ -6,8 +6,11 @@ import com.zenkit.scanner.camera.ScanCameraCapabilities
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.data.ImageScanOutcome
 import com.zenkit.scanner.data.ImageScanner
+import com.zenkit.scanner.domain.InMemoryScanHistoryStore
 import com.zenkit.scanner.domain.InMemoryScanSettingsStore
 import com.zenkit.scanner.domain.ScanFormat
+import com.zenkit.scanner.domain.ScanHistory
+import com.zenkit.scanner.domain.ScanHistoryStore
 import com.zenkit.scanner.domain.ScanResult
 import com.zenkit.scanner.domain.ScanSettings
 import com.zenkit.scanner.domain.ScanSettingsStore
@@ -109,10 +112,12 @@ class ScannerViewModelTest {
     private fun newViewModel(
         scheduler: ScanScheduler? = null,
         settingsStore: ScanSettingsStore? = null,
+        historyStore: ScanHistoryStore? = null,
     ) = ScannerViewModel(
         controller = controller,
         imageScanner = scanner,
         settingsStore = settingsStore,
+        historyStore = historyStore,
         scope = CoroutineScope(Dispatchers.Unconfined),
         scheduler = scheduler,
     )
@@ -561,5 +566,60 @@ class ScannerViewModelTest {
         controller.calls.clear()
         viewModel.focusAt(0.5f, 0.5f)
         assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun resultsAreRecordedToHistoryAndPersisted() {
+        val store = InMemoryScanHistoryStore()
+        val viewModel = newViewModel(historyStore = store)
+        bindCamera()
+        val first = ScanResult("first", ScanFormat.QR_CODE)
+        val second = ScanResult("second", ScanFormat.CODE_128)
+
+        controller.listener!!.onBarcodeScanned(first)
+        assertEquals(listOf(first), viewModel.state.value.history)
+        assertEquals(listOf(first), store.load())
+
+        viewModel.openHistory(first)
+        assertEquals(listOf(first), viewModel.state.value.history)
+
+        viewModel.closeResult()
+        scanner.outcome = ImageScanOutcome.Found(second)
+        viewModel.scanImage("content://media/picker/1")
+        assertEquals(listOf(second, first), viewModel.state.value.history)
+        assertEquals(listOf(second, first), store.load())
+    }
+
+    @Test
+    fun historyLoadsOnInitCapsLimitAndCanBeCleared() {
+        val stored = (0 until ScanHistory.MAX_ITEMS + 4).map { ScanResult("item-$it", ScanFormat.QR_CODE) }
+        val store = InMemoryScanHistoryStore(stored)
+        val viewModel = newViewModel(historyStore = store)
+
+        assertEquals(ScanHistory.MAX_ITEMS, viewModel.state.value.history.size)
+        assertEquals(stored.take(ScanHistory.MAX_ITEMS), viewModel.state.value.history)
+
+        viewModel.clearHistory()
+        assertTrue(viewModel.state.value.history.isEmpty())
+        assertTrue(store.load().isEmpty())
+    }
+
+    @Test
+    fun openHistoryShowsResultWithoutCountingDownContinuousMode() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.updateSettings(ScanSettings(continuousMode = true))
+        scheduler.pending.toList() // 当前没有计时任务
+        val saved = ScanResult("saved", ScanFormat.QR_CODE)
+
+        viewModel.openHistory(saved)
+        assertEquals(saved, viewModel.state.value.result)
+        assertTrue(scheduler.pending.isEmpty())
+
+        // 历史打开后手动关闭依然恢复手电筒状态
+        viewModel.closeResult()
+        assertNull(viewModel.state.value.result)
+        assertTrue(scheduler.pending.isEmpty())
     }
 }

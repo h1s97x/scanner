@@ -22,7 +22,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private val viewModel: ScannerViewModel by viewModels {
-        ScannerViewModel.factory(controller, container.imageScanner, container.scanSettingsStore)
+        ScannerViewModel.factory(
+            controller,
+            container.imageScanner,
+            container.scanSettingsStore,
+            container.scanHistoryStore,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -14,4 +14,5 @@ data class ScannerUiState(
     val settings: ScanSettings = ScanSettings(),
     val zoomRatio: Float = 1f,
     val maxZoomRatio: Float = 1f,
+    val history: List<ScanResult> = emptyList(),
 )

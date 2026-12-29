@@ -225,6 +225,18 @@ object ScannerIcons {
         }
     }
 
+    /** 历史记录：时钟轮廓 + 指针。 */
+    val History: ImageVector by lazy {
+        strokeIcon("History") {
+            moveTo(4f, 12f)
+            arcTo(8f, 8f, 0f, true, true, 20f, 12f)
+            arcTo(8f, 8f, 0f, true, true, 4f, 12f)
+            moveTo(12f, 8f)
+            lineTo(12f, 12f)
+            lineTo(15f, 13.8f)
+        }
+    }
+
     /** 重试 / 刷新：环形箭头。 */
     val Refresh: ImageVector by lazy {
         strokeIcon("Refresh") {

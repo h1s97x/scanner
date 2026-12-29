@@ -8,10 +8,13 @@ import com.zenkit.scanner.camera.ScanCameraCapabilities
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.data.ImageScanOutcome
 import com.zenkit.scanner.data.ImageScanner
+import com.zenkit.scanner.domain.InMemoryScanHistoryStore
+import com.zenkit.scanner.domain.InMemoryScanSettingsStore
+import com.zenkit.scanner.domain.ScanHistory
+import com.zenkit.scanner.domain.ScanHistoryStore
 import com.zenkit.scanner.domain.ScanResult
 import com.zenkit.scanner.domain.ScanSettings
 import com.zenkit.scanner.domain.ScanSettingsStore
-import com.zenkit.scanner.domain.InMemoryScanSettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,12 +34,19 @@ class ScannerViewModel(
     private val controller: ScanCameraController,
     private val imageScanner: ImageScanner,
     settingsStore: ScanSettingsStore? = null,
+    historyStore: ScanHistoryStore? = null,
     scope: CoroutineScope? = null,
     scheduler: ScanScheduler? = null,
 ) : ViewModel(), ScanCameraController.Listener {
 
     private val settingsStore: ScanSettingsStore = settingsStore ?: InMemoryScanSettingsStore()
-    private val _state = MutableStateFlow(ScannerUiState(settings = this.settingsStore.load().normalized()))
+    private val historyStore: ScanHistoryStore = historyStore ?: InMemoryScanHistoryStore()
+    private val _state = MutableStateFlow(
+        ScannerUiState(
+            settings = this.settingsStore.load().normalized(),
+            history = this.historyStore.load().take(ScanHistory.MAX_ITEMS),
+        ),
+    )
     val state: StateFlow<ScannerUiState> = _state.asStateFlow()
 
     private val ownScope: CoroutineScope? =
@@ -124,6 +134,19 @@ class ScannerViewModel(
         _state.update { it.copy(message = message) }
     }
 
+    /** 从历史列表打开某条结果：不触发连续模式的自动恢复倒计时。 */
+    fun openHistory(result: ScanResult) {
+        val current = _state.value
+        if (current.scanningImage) return
+        showResult(result, autoResume = false)
+    }
+
+    fun clearHistory() {
+        if (_state.value.history.isEmpty()) return
+        historyStore.save(emptyList())
+        _state.update { it.copy(history = emptyList()) }
+    }
+
     fun updateSettings(settings: ScanSettings) {
         val normalized = settings.normalized()
         val current = _state.value.settings
@@ -199,21 +222,24 @@ class ScannerViewModel(
         showResult(result)
     }
 
-    private fun showResult(result: ScanResult) {
+    private fun showResult(result: ScanResult, autoResume: Boolean = true) {
         torchBeforeResult = _state.value.torchOn
         cancelTorchTimeout()
         cancelContinuousResume()
         controller.setTorch(false)
         controller.setScanningEnabled(false)
+        val nextHistory = ScanHistory.prepend(_state.value.history, result)
+        historyStore.save(nextHistory)
         _state.update {
             it.copy(
                 result = result,
                 torchOn = false,
                 scanningImage = false,
                 cameraError = null,
+                history = nextHistory,
             )
         }
-        if (_state.value.settings.continuousMode) {
+        if (autoResume && _state.value.settings.continuousMode) {
             continuousResume = timer.schedule(CONTINUOUS_RESUME_DELAY_MS) {
                 continuousResume = null
                 if (_state.value.result != null) closeResult()
@@ -253,9 +279,10 @@ class ScannerViewModel(
             controller: ScanCameraController,
             imageScanner: ImageScanner,
             settingsStore: ScanSettingsStore? = null,
+            historyStore: ScanHistoryStore? = null,
         ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { ScannerViewModel(controller, imageScanner, settingsStore) }
+                initializer { ScannerViewModel(controller, imageScanner, settingsStore, historyStore) }
             }
     }
 }

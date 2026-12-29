@@ -11,4 +11,7 @@ class AppContainer(context: Context) {
     val scanSettingsStore: com.zenkit.scanner.domain.ScanSettingsStore by lazy {
         SharedPreferencesScanSettingsStore(appContext)
     }
+    val scanHistoryStore: com.zenkit.scanner.domain.ScanHistoryStore by lazy {
+        SharedPreferencesScanHistoryStore(appContext)
+    }
 }
