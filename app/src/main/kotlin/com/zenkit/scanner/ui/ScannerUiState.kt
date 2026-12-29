@@ -12,4 +12,6 @@ data class ScannerUiState(
     val scanningImage: Boolean = false,
     val message: String? = null,
     val settings: ScanSettings = ScanSettings(),
+    val zoomRatio: Float = 1f,
+    val maxZoomRatio: Float = 1f,
 )

@@ -49,6 +49,14 @@ private class FakeCameraController : ScanCameraController {
         calls += "setScanConfig:${config.frameWidth}x${config.frameHeight}/${config.minIntervalMs}/${config.viewfinderCrop}"
     }
 
+    override fun setZoomRatio(ratio: Float) {
+        calls += "setZoomRatio:$ratio"
+    }
+
+    override fun focusAt(normalizedX: Float, normalizedY: Float) {
+        calls += "focusAt:$normalizedX,$normalizedY"
+    }
+
     override fun release() {
         calls += "release"
         listener = null
@@ -342,7 +350,7 @@ class ScannerViewModelTest {
 
         controller.calls.clear()
         viewModel.retryCamera()
-        assertEquals(listOf("setTorch:false", "retry"), controller.calls)
+        assertEquals(listOf("setZoomRatio:1.0", "setTorch:false", "retry"), controller.calls)
         assertNull(viewModel.state.value.cameraError)
         assertFalse(viewModel.state.value.cameraReady)
     }
@@ -458,6 +466,57 @@ class ScannerViewModelTest {
         // 归一化后相同的设置不重复保存或下发
         controller.calls.clear()
         viewModel.updateSettings(ScanSettings(480, 2160, 80L, 1f))
+        assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun zoomRatioClampedToDeviceRangeAndIgnoredBeforeReady() {
+        val viewModel = newViewModel()
+        controller.calls.clear()
+
+        // 相机未就绪时忽略
+        viewModel.setZoomRatio(2f)
+        assertEquals(1f, viewModel.state.value.zoomRatio)
+        assertTrue(controller.calls.isEmpty())
+
+        controller.listener!!.onCameraBound(ScanCameraCapabilities(hasFlashUnit = true, minZoomRatio = 1f, maxZoomRatio = 4f))
+        assertEquals(4f, viewModel.state.value.maxZoomRatio)
+        controller.calls.clear()
+
+        viewModel.setZoomRatio(2f)
+        assertEquals(2f, viewModel.state.value.zoomRatio)
+        assertEquals(listOf("setZoomRatio:2.0"), controller.calls)
+
+        viewModel.setZoomRatio(9f)
+        assertEquals(4f, viewModel.state.value.zoomRatio)
+        assertEquals("setZoomRatio:4.0", controller.calls.last())
+
+        viewModel.setZoomRatio(0.5f)
+        assertEquals(1f, viewModel.state.value.zoomRatio)
+        assertEquals("setZoomRatio:1.0", controller.calls.last())
+
+        // 相机断开后倍率复位
+        controller.listener!!.onCameraUnavailable("断开")
+        assertEquals(1f, viewModel.state.value.zoomRatio)
+        assertEquals(1f, viewModel.state.value.maxZoomRatio)
+    }
+
+    @Test
+    fun focusAtClampsCoordinatesAndRequiresCamera() {
+        val viewModel = newViewModel()
+        controller.calls.clear()
+        viewModel.focusAt(0.5f, 0.5f)
+        assertTrue(controller.calls.isEmpty())
+
+        bindCamera()
+        controller.calls.clear()
+        viewModel.focusAt(1.4f, -0.2f)
+        assertEquals(listOf("focusAt:1.0,0.0"), controller.calls)
+
+        // 展示结果时不再触发对焦
+        controller.listener!!.onBarcodeScanned(ScanResult("x", ScanFormat.QR_CODE))
+        controller.calls.clear()
+        viewModel.focusAt(0.5f, 0.5f)
         assertTrue(controller.calls.isEmpty())
     }
 }

@@ -75,7 +75,8 @@ class ScannerViewModel(
     fun retryCamera() {
         torchBeforeResult = false
         cancelTorchTimeout()
-        _state.update { it.copy(cameraError = null, cameraReady = false, hasFlashUnit = false, torchOn = false) }
+        _state.update { it.copy(cameraError = null, cameraReady = false, hasFlashUnit = false, torchOn = false, zoomRatio = 1f, maxZoomRatio = 1f) }
+        controller.setZoomRatio(1f)
         // 先同步关闭引擎内的手电筒请求，避免重试绑定相机时又按旧请求点亮
         controller.setTorch(false)
         controller.retry()
@@ -127,6 +128,24 @@ class ScannerViewModel(
         controller.setScanConfig(normalized.toScanConfig())
     }
 
+    /** 双指变焦：限制在设备支持的倍率区间内。 */
+    fun setZoomRatio(ratio: Float) {
+        val current = _state.value
+        if (!current.cameraReady || current.result != null) return
+        val max = current.maxZoomRatio.coerceAtLeast(1f)
+        val clamped = ratio.coerceIn(1f, max)
+        if (kotlin.math.abs(clamped - current.zoomRatio) < ZOOM_EPSILON) return
+        _state.update { it.copy(zoomRatio = clamped) }
+        controller.setZoomRatio(clamped)
+    }
+
+    /** 点击取景画面触发自动对焦/测光。 */
+    fun focusAt(normalizedX: Float, normalizedY: Float) {
+        val current = _state.value
+        if (!current.cameraReady || current.result != null) return
+        controller.focusAt(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f))
+    }
+
     fun consumeMessage() {
         _state.update { it.copy(message = null) }
     }
@@ -136,12 +155,15 @@ class ScannerViewModel(
     override fun onCameraBound(capabilities: ScanCameraCapabilities) {
         val hasFlash = capabilities.hasFlashUnit
         val wasTorchOn = _state.value.torchOn
+        val maxZoom = capabilities.maxZoomRatio.coerceAtLeast(1f)
         _state.update {
             it.copy(
                 cameraReady = true,
                 cameraError = null,
                 hasFlashUnit = hasFlash,
                 torchOn = if (hasFlash) it.torchOn else false,
+                maxZoomRatio = maxZoom,
+                zoomRatio = it.zoomRatio.coerceIn(1f, maxZoom),
             )
         }
         if (!hasFlash && wasTorchOn) {
@@ -158,6 +180,8 @@ class ScannerViewModel(
                 hasFlashUnit = false,
                 torchOn = false,
                 cameraError = message,
+                zoomRatio = 1f,
+                maxZoomRatio = 1f,
             )
         }
     }
@@ -202,6 +226,7 @@ class ScannerViewModel(
     companion object {
         /** 手电筒持续开启的默认上限，避免忘记关闭导致耗电与发热。 */
         const val TORCH_TIMEOUT_MS = 60_000L
+        private const val ZOOM_EPSILON = 0.01f
 
         fun factory(
             controller: ScanCameraController,

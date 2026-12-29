@@ -22,6 +22,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,8 +47,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -78,6 +83,8 @@ import com.zenkit.scanner.ui.components.ScannerMotion
 import com.zenkit.scanner.ui.components.ScannerPillButton
 import com.zenkit.scanner.ui.components.pressClickable
 import com.zenkit.scanner.ui.theme.ScannerShapes
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 /**
  * 取景扫码页：CameraX 预览 + 中央取景框与往返扫描线 + 相册/手电筒操作。
@@ -106,6 +113,21 @@ fun ScannerScreen(
     var showSettings by remember { mutableStateOf(false) }
     BackHandler(enabled = showSettings) { showSettings = false }
 
+    // 点击对焦提示圈
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var focusNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(focusNonce) {
+        if (focusPoint != null) {
+            delay(720)
+            focusPoint = null
+        }
+    }
+    val focusRingAlpha by animateFloatAsState(
+        targetValue = if (focusPoint != null) 1f else 0f,
+        animationSpec = tween(ScannerMotion.MEDIUM_MS),
+        label = "focusRingAlpha",
+    )
+
     val previewAlpha by animateFloatAsState(
         targetValue = if (state.cameraReady) 1f else 0f,
         animationSpec = tween(ScannerMotion.SLOW_MS, easing = ScannerMotion.StandardEasing),
@@ -117,16 +139,50 @@ fun ScannerScreen(
             .fillMaxSize()
             .background(PreviewColors.Backdrop),
     ) {
-        val side = minOf(maxWidth * 0.74f, 280.dp)
+        val side = minOf(maxWidth * 0.74f, maxHeight * 0.46f, 280.dp)
         val scanningActive = state.cameraReady && state.result == null && !state.scanningImage
         val controlsEnabled = state.cameraError == null && state.result == null && !state.scanningImage
+        val gestureEnabled = state.cameraReady && state.result == null && !state.scanningImage
 
         AndroidView(
             factory = { previewView },
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = previewAlpha },
+                .graphicsLayer { alpha = previewAlpha }
+                .pointerInput(gestureEnabled) {
+                    if (!gestureEnabled) return@pointerInput
+                    detectTransformGestures { _, _, zoom, _ ->
+                        viewModel.setZoomRatio(viewModel.state.value.zoomRatio * zoom)
+                    }
+                }
+                .pointerInput(gestureEnabled) {
+                    if (!gestureEnabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        if (size.width > 0 && size.height > 0) {
+                            viewModel.focusAt(offset.x / size.width, offset.y / size.height)
+                            focusPoint = offset
+                            focusNonce += 1
+                        }
+                    }
+                },
         )
+
+        // 点击对焦提示圈
+        focusPoint?.let { point ->
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = PreviewColors.Accent.copy(alpha = focusRingAlpha),
+                    radius = 26.dp.toPx(),
+                    center = point,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+                drawCircle(
+                    color = PreviewColors.Accent.copy(alpha = focusRingAlpha * 0.5f),
+                    radius = 4.dp.toPx(),
+                    center = point,
+                )
+            }
+        }
 
         ScanOverlay(
             side = side,
@@ -187,6 +243,27 @@ fun ScannerScreen(
                 text = "扫描二维码或条形码，也支持从相册选图识别",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.78f),
+            )
+        }
+
+        // 变焦倍率提示
+        AnimatedVisibility(
+            visible = state.zoomRatio > 1.01f,
+            enter = fadeIn(tween(ScannerMotion.FAST_MS)),
+            exit = fadeOut(tween(ScannerMotion.FAST_MS)),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = -(side / 2) - 30.dp),
+        ) {
+            Text(
+                text = String.format(Locale.US, "%.1f×", state.zoomRatio),
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                modifier = Modifier
+                    .clip(ScannerShapes.Pill)
+                    .background(Color(0x99000000))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), ScannerShapes.Pill)
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
             )
         }
 

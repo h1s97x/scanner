@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -15,6 +16,7 @@ import com.zenkit.scanner.data.ZxingDecoder
 import com.zenkit.scanner.domain.ScanConfig
 import com.zenkit.scanner.domain.ScanResult
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -42,6 +44,9 @@ class CameraXScanController(
 
     @Volatile
     private var scanConfig: ScanConfig = ScanConfig()
+
+    @Volatile
+    private var zoomRatio: Float = 1f
 
     private var lifecycleOwner: LifecycleOwner? = null
     private var previewView: PreviewView? = null
@@ -117,9 +122,29 @@ class CameraXScanController(
         if (attached && lifecycleOwner != null && previewView != null) bindCamera(provider)
     }
 
+    override fun setZoomRatio(ratio: Float) {
+        zoomRatio = ratio
+        applyZoom(camera)
+    }
+
+    override fun focusAt(normalizedX: Float, normalizedY: Float) {
+        val target = camera ?: return
+        val view = previewView ?: return
+        val x = normalizedX.coerceIn(0f, 1f) * view.width
+        val y = normalizedY.coerceIn(0f, 1f) * view.height
+        if (view.width <= 0 || view.height <= 0) return
+        runCatching {
+            val point = view.meteringPointFactory.createPoint(x, y)
+            val action = FocusMeteringAction.Builder(
+                point,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+            ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+            target.cameraControl.startFocusAndMetering(action)
+        }
+    }
+
     @Suppress("DEPRECATION")
-    private fun bindCamera(provider: ProcessCameraProvider) {
-        val owner = lifecycleOwner ?: return
+    private fun bindCamera(provider: ProcessCameraProvider) {        val owner = lifecycleOwner ?: return
         val view = previewView ?: return
         try {
             provider.unbindAll()
@@ -155,7 +180,15 @@ class CameraXScanController(
             camera = bound
             analysis = imageAnalysis
             applyTorch(bound)
-            listener?.onCameraBound(ScanCameraCapabilities(hasFlashUnit = bound.cameraInfo.hasFlashUnit()))
+            applyZoom(bound)
+            val zoomState = bound.cameraInfo.zoomState.value
+            listener?.onCameraBound(
+                ScanCameraCapabilities(
+                    hasFlashUnit = bound.cameraInfo.hasFlashUnit(),
+                    minZoomRatio = zoomState?.minZoomRatio ?: 1f,
+                    maxZoomRatio = zoomState?.maxZoomRatio ?: 1f,
+                ),
+            )
         } catch (error: Exception) {
             camera = null
             analysis = null
@@ -166,5 +199,14 @@ class CameraXScanController(
     private fun applyTorch(target: Camera?) {
         if (target == null || !target.cameraInfo.hasFlashUnit()) return
         runCatching { target.cameraControl.enableTorch(torchRequested) }
+    }
+
+    private fun applyZoom(target: Camera?) {
+        if (target == null) return
+        val state = target.cameraInfo.zoomState.value
+        val min = state?.minZoomRatio ?: 1f
+        val max = state?.maxZoomRatio ?: 1f
+        val clamped = zoomRatio.coerceIn(min, max)
+        runCatching { target.cameraControl.setZoomRatio(clamped) }
     }
 }
