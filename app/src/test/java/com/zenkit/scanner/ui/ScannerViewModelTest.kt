@@ -48,6 +48,30 @@ private class FakeCameraController : ScanCameraController {
     }
 }
 
+private class ManualScheduler : ScanScheduler {
+    private class Task(val delayMs: Long, val action: () -> Unit) : ScanCancellable {
+        var cancelled = false
+        override fun cancel() {
+            cancelled = true
+        }
+    }
+
+    private val tasks = mutableListOf<Task>()
+    val pending: List<Pair<Long, () -> Unit>> get() = tasks.filter { !it.cancelled }.map { it.delayMs to it.action }
+    val lastDelayMs: Long get() = tasks.last().delayMs
+
+    override fun schedule(delayMs: Long, action: () -> Unit): ScanCancellable =
+        Task(delayMs, action).also { tasks += it }
+
+    /** 触发最早一个未取消的延时任务。 */
+    fun runNext(): Boolean {
+        val task = tasks.firstOrNull { !it.cancelled } ?: return false
+        task.cancelled = true
+        task.action()
+        return true
+    }
+}
+
 private class FakeImageScanner : ImageScanner {
     val sources = mutableListOf<String>()
     var outcome: ImageScanOutcome = ImageScanOutcome.NotFound
@@ -67,10 +91,13 @@ class ScannerViewModelTest {
     private val controller = FakeCameraController()
     private val scanner = FakeImageScanner()
 
-    private fun newViewModel() = ScannerViewModel(
+    private fun newViewModel(
+        scheduler: ScanScheduler? = null,
+    ) = ScannerViewModel(
         controller = controller,
         imageScanner = scanner,
         scope = CoroutineScope(Dispatchers.Unconfined),
+        scheduler = scheduler,
     )
 
     private fun bindCamera(hasFlashUnit: Boolean = true) {
@@ -238,6 +265,57 @@ class ScannerViewModelTest {
         viewModel.toggleTorch()
         assertFalse(viewModel.state.value.torchOn)
         assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun torchAutoOffAfterTimeout() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        assertEquals(ScannerViewModel.TORCH_TIMEOUT_MS, scheduler.lastDelayMs)
+
+        controller.calls.clear()
+        assertTrue(scheduler.runNext())
+        assertFalse(viewModel.state.value.torchOn)
+        assertEquals("手电筒已自动关闭", viewModel.state.value.message)
+        assertEquals(listOf("setTorch:false"), controller.calls)
+    }
+
+    @Test
+    fun torchManualOffAndResultCancelTimeout() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        viewModel.toggleTorch()
+        assertTrue(scheduler.pending.isEmpty())
+        assertFalse(scheduler.runNext())
+
+        viewModel.toggleTorch()
+        controller.listener!!.onBarcodeScanned(ScanResult("hello", ScanFormat.QR_CODE))
+        assertTrue(scheduler.pending.isEmpty())
+
+        // 关闭结果页恢复手电筒后重新计时
+        viewModel.closeResult()
+        assertEquals(1, scheduler.pending.size)
+        assertTrue(scheduler.runNext())
+        assertFalse(viewModel.state.value.torchOn)
+    }
+
+    @Test
+    fun cameraUnavailableAndRetryCancelTimeout() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.listener!!.onCameraUnavailable("相机已断开")
+        assertTrue(scheduler.pending.isEmpty())
+
+        viewModel.retryCamera()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        assertEquals(1, scheduler.pending.size)
     }
 
     @Test

@@ -28,6 +28,7 @@ class ScannerViewModel(
     private val controller: ScanCameraController,
     private val imageScanner: ImageScanner,
     scope: CoroutineScope? = null,
+    scheduler: ScanScheduler? = null,
 ) : ViewModel(), ScanCameraController.Listener {
 
     private val _state = MutableStateFlow(ScannerUiState())
@@ -36,9 +37,12 @@ class ScannerViewModel(
     private val ownScope: CoroutineScope? =
         if (scope == null) CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) else null
     private val workScope: CoroutineScope = scope ?: ownScope!!
+    private val timer: ScanScheduler = scheduler ?: CoroutineScanScheduler(workScope)
     private var imageJob: Job? = null
     /** 展示结果前手电筒是否开启，关闭结果页时据此恢复。 */
     private var torchBeforeResult = false
+    /** 手电筒自动关闭的定时任务。 */
+    private var torchTimeout: ScanCancellable? = null
 
     init {
         controller.listener = this
@@ -46,6 +50,7 @@ class ScannerViewModel(
 
     override fun onCleared() {
         imageJob?.cancel()
+        cancelTorchTimeout()
         ownScope?.cancel()
         controller.release()
     }
@@ -58,10 +63,12 @@ class ScannerViewModel(
         val next = !current.torchOn
         _state.update { it.copy(torchOn = next) }
         controller.setTorch(next)
+        if (next) scheduleTorchTimeout() else cancelTorchTimeout()
     }
 
     fun retryCamera() {
         torchBeforeResult = false
+        cancelTorchTimeout()
         _state.update { it.copy(cameraError = null, cameraReady = false, hasFlashUnit = false, torchOn = false) }
         // 先同步关闭引擎内的手电筒请求，避免重试绑定相机时又按旧请求点亮
         controller.setTorch(false)
@@ -94,7 +101,10 @@ class ScannerViewModel(
         val restoreTorch = torchBeforeResult && current.hasFlashUnit && current.cameraReady
         torchBeforeResult = false
         _state.update { it.copy(result = null, torchOn = restoreTorch) }
-        if (restoreTorch) controller.setTorch(true)
+        if (restoreTorch) {
+            controller.setTorch(true)
+            scheduleTorchTimeout()
+        }
         controller.setScanningEnabled(true)
     }
 
@@ -119,10 +129,14 @@ class ScannerViewModel(
                 torchOn = if (hasFlash) it.torchOn else false,
             )
         }
-        if (!hasFlash && wasTorchOn) controller.setTorch(false)
+        if (!hasFlash && wasTorchOn) {
+            cancelTorchTimeout()
+            controller.setTorch(false)
+        }
     }
 
     override fun onCameraUnavailable(message: String) {
+        cancelTorchTimeout()
         _state.update {
             it.copy(
                 cameraReady = false,
@@ -141,6 +155,7 @@ class ScannerViewModel(
 
     private fun showResult(result: ScanResult) {
         torchBeforeResult = _state.value.torchOn
+        cancelTorchTimeout()
         controller.setTorch(false)
         controller.setScanningEnabled(false)
         _state.update {
@@ -153,7 +168,26 @@ class ScannerViewModel(
         }
     }
 
+    private fun scheduleTorchTimeout() {
+        cancelTorchTimeout()
+        torchTimeout = timer.schedule(TORCH_TIMEOUT_MS) {
+            torchTimeout = null
+            val current = _state.value
+            if (!current.torchOn || current.result != null) return@schedule
+            _state.update { it.copy(torchOn = false, message = "手电筒已自动关闭") }
+            controller.setTorch(false)
+        }
+    }
+
+    private fun cancelTorchTimeout() {
+        torchTimeout?.cancel()
+        torchTimeout = null
+    }
+
     companion object {
+        /** 手电筒持续开启的默认上限，避免忘记关闭导致耗电与发热。 */
+        const val TORCH_TIMEOUT_MS = 60_000L
+
         fun factory(controller: ScanCameraController, imageScanner: ImageScanner): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer { ScannerViewModel(controller, imageScanner) }
