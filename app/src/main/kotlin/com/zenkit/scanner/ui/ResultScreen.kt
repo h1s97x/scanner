@@ -30,7 +30,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zenkit.scanner.domain.ScanContentType
 import com.zenkit.scanner.domain.ScanResult
+import com.zenkit.scanner.domain.WifiCredentials
+import com.zenkit.scanner.domain.WifiQrParser
 import com.zenkit.scanner.ui.components.RevealOnEnter
 import com.zenkit.scanner.ui.components.ScannerBackdrop
 import com.zenkit.scanner.ui.components.ScannerIcons
@@ -45,6 +48,8 @@ fun ResultScreen(
     result: ScanResult,
     onBack: () -> Unit,
     onCopy: () -> Unit,
+    onCopyPassword: (String) -> Unit,
+    onOpenWifiSettings: () -> Unit,
     onOpenLink: () -> Unit,
     onShare: () -> Unit,
     onScanAgain: () -> Unit,
@@ -52,6 +57,7 @@ fun ResultScreen(
 ) {
     val palette = LocalScannerPalette.current
     val revealKey = result
+    val wifi = if (result.contentType == ScanContentType.WIFI) WifiQrParser.parse(result.rawText) else null
     ScannerBackdrop(modifier = modifier) {
         Column(
             modifier = Modifier
@@ -189,6 +195,18 @@ fun ResultScreen(
 
                 Spacer(Modifier.height(12.dp))
 
+                // Wi-Fi 信息卡片
+                if (wifi != null) {
+                    RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
+                        WifiDetailCard(
+                            wifi = wifi,
+                            onCopyPassword = onCopyPassword,
+                            onOpenWifiSettings = onOpenWifiSettings,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
                 // 链接提示
                 RevealOnEnter(key = revealKey, index = 3, modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -259,13 +277,30 @@ fun ResultScreen(
                                 onClick = onCopy,
                                 modifier = Modifier.weight(1f),
                             )
-                            ResultAction(
-                                icon = ScannerIcons.OpenLink,
-                                label = "打开链接",
-                                enabled = result.canOpenLink,
-                                onClick = onOpenLink,
-                                modifier = Modifier.weight(1f),
-                            )
+                            val wifiPassword = wifi?.copyablePassword
+                            when {
+                                wifiPassword != null -> ResultAction(
+                                    icon = ScannerIcons.Key,
+                                    label = "复制密码",
+                                    enabled = true,
+                                    onClick = { onCopyPassword(wifiPassword) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                wifi != null -> ResultAction(
+                                    icon = ScannerIcons.Wifi,
+                                    label = "连接 Wi-Fi",
+                                    enabled = true,
+                                    onClick = onOpenWifiSettings,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                else -> ResultAction(
+                                    icon = ScannerIcons.OpenLink,
+                                    label = "打开链接",
+                                    enabled = result.canOpenLink,
+                                    onClick = onOpenLink,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             ResultAction(
                                 icon = ScannerIcons.Share,
                                 label = "分享",
@@ -301,6 +336,122 @@ fun ResultScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WifiDetailCard(
+    wifi: WifiCredentials,
+    onCopyPassword: (String) -> Unit,
+    onOpenWifiSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalScannerPalette.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(ScannerShapes.Panel)
+            .background(palette.surface)
+            .border(1.dp, palette.hairline, ScannerShapes.Panel)
+            .padding(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.accentSoft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = ScannerIcons.Wifi,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                    tint = palette.onAccentSoft,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Wi-Fi 信息",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.text,
+                )
+                Text(
+                    text = "系统不允许应用静默连接，请复制密码或前往系统面板连接",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(ScannerShapes.Tile)
+                .background(palette.surfaceAlt)
+                .border(1.dp, palette.hairline, ScannerShapes.Tile)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            InfoRow(label = "网络名称", value = wifi.ssid)
+            InfoRow(label = "密码", value = wifi.password ?: "无密码")
+            InfoRow(label = "加密方式", value = wifi.securityLabel)
+            if (wifi.hidden) InfoRow(label = "隐藏网络", value = "是")
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val password = wifi.copyablePassword
+            if (password != null) {
+                ScannerPillButton(
+                    text = "复制密码",
+                    icon = ScannerIcons.Key,
+                    primary = true,
+                    onClick = { onCopyPassword(password) },
+                    modifier = Modifier.weight(1f),
+                )
+                ScannerPillButton(
+                    text = "去连接",
+                    icon = ScannerIcons.Wifi,
+                    primary = false,
+                    onClick = onOpenWifiSettings,
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                ScannerPillButton(
+                    text = "打开 Wi-Fi 设置",
+                    icon = ScannerIcons.Wifi,
+                    primary = true,
+                    onClick = onOpenWifiSettings,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    val palette = LocalScannerPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.muted,
+            modifier = Modifier.width(76.dp),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.text,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

@@ -237,6 +237,35 @@ object ScannerIcons {
         }
     }
 
+    /** Wi-Fi：三层信号弧 + 圆点。 */
+    val Wifi: ImageVector by lazy {
+        strokeIcon("Wifi") {
+            moveTo(3.5f, 9.2f)
+            curveTo(8.2f, 4.8f, 15.8f, 4.8f, 20.5f, 9.2f)
+            moveTo(6.6f, 12.6f)
+            curveTo(9.6f, 9.8f, 14.4f, 9.8f, 17.4f, 12.6f)
+            moveTo(9.7f, 16f)
+            curveTo(11f, 14.8f, 13f, 14.8f, 14.3f, 16f)
+            moveTo(12f, 19f)
+            lineTo(12f, 19.2f)
+        }
+    }
+
+    /** 密码 / 钥匙：圆环加钥身。 */
+    val Key: ImageVector by lazy {
+        strokeIcon("Key") {
+            moveTo(8f, 12f)
+            arcTo(3.2f, 3.2f, 0f, true, true, 14.4f, 12f)
+            arcTo(3.2f, 3.2f, 0f, true, true, 8f, 12f)
+            moveTo(14.4f, 12f)
+            lineTo(20.5f, 12f)
+            moveTo(18f, 12f)
+            lineTo(18f, 15f)
+            moveTo(20.5f, 12f)
+            lineTo(20.5f, 14.2f)
+        }
+    }
+
     /** 重试 / 刷新：环形箭头。 */
     val Refresh: ImageVector by lazy {
         strokeIcon("Refresh") {

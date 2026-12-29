@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -239,6 +240,16 @@ private fun ScannerContent(
                         } else {
                             viewModel.notify("复制失败，请长按内容手动复制")
                         }
+                    },
+                    onCopyPassword = { password ->
+                        if (copyToClipboard(context, password)) {
+                            viewModel.notify("已复制 Wi-Fi 密码")
+                        } else {
+                            viewModel.notify("复制失败，请长按内容手动复制")
+                        }
+                    },
+                    onOpenWifiSettings = {
+                        if (!openWifiSettings(context)) viewModel.notify("无法打开 Wi-Fi 设置")
                     },
                     onOpenLink = {
                         val url = current.webUrl
@@ -482,6 +493,17 @@ private fun copyToClipboard(context: Context, text: String): Boolean {
 private fun openLink(context: Context, url: String): Boolean {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
     return runCatching { context.startActivity(intent) }.isSuccess
+}
+
+/** 打开系统 Wi-Fi 面板（Android 10+）或 Wi-Fi 设置页；应用无权静默连接网络。 */
+private fun openWifiSettings(context: Context): Boolean {
+    val intents = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            add(Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        add(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    return intents.any { intent -> runCatching { context.startActivity(intent) }.isSuccess }
 }
 
 private fun shareText(context: Context, text: String): Boolean {
