@@ -112,6 +112,9 @@ fun ScannerScreen(
     SideEffect { state.cameraError?.let { lastError = it } }
     var showSettings by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
+    val sheetOpen = showSettings || showHistory
+    LaunchedEffect(sheetOpen) { viewModel.setSheetsOpen(sheetOpen) }
+    DisposableEffect(Unit) { onDispose { viewModel.setSheetsOpen(false) } }
     BackHandler(enabled = showSettings) { showSettings = false }
     BackHandler(enabled = !showSettings && showHistory) { showHistory = false }
 
@@ -148,7 +151,7 @@ fun ScannerScreen(
             minOf(maxWidth * 0.74f, maxHeight * 0.46f, 280.dp)
         }
         val overlayOpen = state.result != null || state.resultOptions.isNotEmpty()
-        val scanningActive = state.cameraReady && !overlayOpen && !state.scanningImage
+        val scanningActive = state.cameraReady && !overlayOpen && !state.scanningImage && !sheetOpen
         val controlsEnabled = state.cameraError == null && !overlayOpen && !state.scanningImage
         val gestureEnabled = state.cameraReady && !overlayOpen && !state.scanningImage
 

@@ -773,6 +773,38 @@ class ScannerViewModelTest {
     }
 
     @Test
+    fun sheetsPauseScanningAndIgnoreLiveResults() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        controller.calls.clear()
+
+        viewModel.setSheetsOpen(true)
+        assertEquals(listOf("setScanningEnabled:false"), controller.calls)
+
+        // 面板打开期间忽略相机回调
+        controller.listener!!.onBarcodeScanned(ScanResult("behind-sheet", ScanFormat.QR_CODE))
+        assertNull(viewModel.state.value.result)
+
+        // 重复设置不重复下发
+        controller.calls.clear()
+        viewModel.setSheetsOpen(true)
+        assertTrue(controller.calls.isEmpty())
+
+        // 面板打开期间出现的分享结果关闭后仍保持暂停，直到面板收起
+        val shared = ScanResult("shared", ScanFormat.CODE_128)
+        scanner.outcome = ImageScanOutcome.Found(shared)
+        viewModel.scanImage("content://media/picker/20")
+        assertEquals(shared, viewModel.state.value.result)
+        controller.calls.clear()
+        viewModel.setSheetsOpen(false)
+        assertEquals(listOf("setScanningEnabled:false"), controller.calls)
+        assertNotNull(viewModel.state.value.result)
+        controller.calls.clear()
+        viewModel.closeResult()
+        assertEquals(listOf("setScanningEnabled:true"), controller.calls)
+    }
+
+    @Test
     fun resetToScanningClosesResultAndSelectionButIgnoresIdleState() {
         val viewModel = newViewModel()
         bindCamera(hasFlashUnit = true)

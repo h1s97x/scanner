@@ -60,6 +60,8 @@ class ScannerViewModel(
     private var torchTimeout: ScanCancellable? = null
     /** 连续扫码模式下自动回到取景的定时任务。 */
     private var continuousResume: ScanCancellable? = null
+    /** 设置 / 历史底部面板是否打开；打开期间暂停实时扫描并忽略扫码回调。 */
+    private var sheetsOpen = false
 
     init {
         controller.listener = this
@@ -125,6 +127,13 @@ class ScannerViewModel(
         scanImage(uri)
     }
 
+    /** 设置或历史面板开合时暂停 / 恢复实时扫描，避免面板操作期间被扫码结果打断。 */
+    fun setSheetsOpen(open: Boolean) {
+        if (sheetsOpen == open) return
+        sheetsOpen = open
+        updateScanningEnabled()
+    }
+
     /** 收起结果页与一图多码选择面板，回到取景扫描状态（供快捷方式/小组件重新打开使用）。 */
     fun resetToScanning() {
         if (_state.value.result != null) closeResult()
@@ -163,7 +172,7 @@ class ScannerViewModel(
             controller.setTorch(true)
             scheduleTorchTimeout()
         }
-        controller.setScanningEnabled(true)
+        updateScanningEnabled()
     }
 
     fun closeResult() {
@@ -177,7 +186,7 @@ class ScannerViewModel(
             controller.setTorch(true)
             scheduleTorchTimeout()
         }
-        controller.setScanningEnabled(true)
+        updateScanningEnabled()
     }
 
     fun notify(message: String) {
@@ -275,8 +284,14 @@ class ScannerViewModel(
 
     override fun onBarcodeScanned(result: ScanResult) {
         val current = _state.value
-        if (current.result != null || current.scanningImage || current.resultOptions.isNotEmpty()) return
+        if (sheetsOpen || current.result != null || current.scanningImage || current.resultOptions.isNotEmpty()) return
         showResult(result)
+    }
+
+    private fun updateScanningEnabled() {
+        val current = _state.value
+        val enabled = !sheetsOpen && current.result == null && current.resultOptions.isEmpty()
+        controller.setScanningEnabled(enabled)
     }
 
     private fun pauseScanning() {
