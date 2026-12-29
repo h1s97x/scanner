@@ -89,8 +89,8 @@ class CameraXScanController(
     }
 
     override fun release() {
+        // 控制器由 AppContainer 共享，释放时只解绑并清空回调，便于配置变更后重新 attach
         detach()
-        analysisExecutor.shutdown()
         listener = null
     }
 
@@ -144,7 +144,8 @@ class CameraXScanController(
     }
 
     @Suppress("DEPRECATION")
-    private fun bindCamera(provider: ProcessCameraProvider) {        val owner = lifecycleOwner ?: return
+    private fun bindCamera(provider: ProcessCameraProvider) {
+        val owner = lifecycleOwner ?: return
         val view = previewView ?: return
         try {
             provider.unbindAll()

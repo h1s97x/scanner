@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -68,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,6 +112,7 @@ private fun ScannerContent(
 ) {
     val palette = LocalScannerPalette.current
     val context = LocalContext.current
+    val compactHeight = LocalConfiguration.current.screenHeightDp < 520
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = rememberScannerHaptics()
@@ -182,7 +185,11 @@ private fun ScannerContent(
 
     val cameraAccess = PermissionPolicy.hasCameraAccess(grants)
     val snackbarBottom by animateDpAsState(
-        targetValue = if (result != null) 92.dp else 132.dp,
+        targetValue = when {
+            result != null -> 92.dp
+            compactHeight -> 88.dp
+            else -> 132.dp
+        },
         animationSpec = tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing),
         label = "snackbarBottom",
     )
@@ -292,7 +299,11 @@ private fun ScannerContent(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 148.dp),
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = if (compactHeight) 96.dp else 148.dp,
+                ),
         ) {
             val current = shownResult
             if (current != null) {

@@ -141,7 +141,12 @@ fun ScannerScreen(
             .fillMaxSize()
             .background(PreviewColors.Backdrop),
     ) {
-        val side = minOf(maxWidth * 0.74f, maxHeight * 0.46f, 280.dp)
+        val compact = maxHeight < 520.dp
+        val side = if (compact) {
+            minOf(maxWidth * 0.50f, maxHeight * 0.44f, 220.dp)
+        } else {
+            minOf(maxWidth * 0.74f, maxHeight * 0.46f, 280.dp)
+        }
         val overlayOpen = state.result != null || state.resultOptions.isNotEmpty()
         val scanningActive = state.cameraReady && !overlayOpen && !state.scanningImage
         val controlsEnabled = state.cameraError == null && !overlayOpen && !state.scanningImage
@@ -197,6 +202,7 @@ fun ScannerScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
@@ -204,7 +210,12 @@ fun ScannerScreen(
                     ),
                 )
                 .statusBarsPadding()
-                .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 24.dp),
+                .padding(
+                    start = 22.dp,
+                    end = 22.dp,
+                    top = if (compact) 6.dp else 14.dp,
+                    bottom = if (compact) 12.dp else 24.dp,
+                ),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -212,7 +223,11 @@ fun ScannerScreen(
             ) {
                 Text(
                     text = "扫一扫",
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = if (compact) {
+                        MaterialTheme.typography.titleLarge
+                    } else {
+                        MaterialTheme.typography.headlineLarge
+                    },
                     color = Color.White,
                 )
                 Spacer(Modifier.weight(1f))
@@ -258,12 +273,14 @@ fun ScannerScreen(
                     ScannerStatusChip(ready = state.cameraReady, scanning = scanningActive)
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "扫描二维码或条形码，也支持从相册选图识别",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.78f),
-            )
+            if (!compact) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "扫描二维码或条形码，也支持从相册选图识别",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.78f),
+                )
+            }
         }
 
         // 变焦倍率提示
@@ -273,7 +290,7 @@ fun ScannerScreen(
             exit = fadeOut(tween(ScannerMotion.FAST_MS)),
             modifier = Modifier
                 .align(Alignment.Center)
-                .offset(y = -(side / 2) - 30.dp),
+                .offset(y = -(side / 2) - if (compact) 16.dp else 30.dp),
         ) {
             Text(
                 text = String.format(Locale.US, "%.1f×", state.zoomRatio),
@@ -294,7 +311,7 @@ fun ScannerScreen(
             exit = fadeOut(tween(ScannerMotion.FAST_MS)),
             modifier = Modifier
                 .align(Alignment.Center)
-                .offset(y = side / 2 + 30.dp),
+                .offset(y = side / 2 + if (compact) 16.dp else 30.dp),
         ) {
             AnimatedContent(
                 targetState = state.cameraReady,
@@ -342,7 +359,7 @@ fun ScannerScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(180.dp)
+                .height(if (compact) 116.dp else 180.dp)
                 .background(
                     Brush.verticalGradient(
                         listOf(Color.Transparent, Color(0x99000000), Color(0xD9000000)),
@@ -354,9 +371,13 @@ fun ScannerScreen(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 44.dp, vertical = 30.dp),
+                .padding(
+                    horizontal = if (compact) 64.dp else 44.dp,
+                    vertical = if (compact) 12.dp else 30.dp,
+                ),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -365,6 +386,7 @@ fun ScannerScreen(
                 label = "相册",
                 active = false,
                 enabled = controlsEnabled,
+                compact = compact,
                 onClick = onPickImage,
             )
             RoundControl(
@@ -376,6 +398,7 @@ fun ScannerScreen(
                 },
                 active = state.torchOn,
                 enabled = controlsEnabled && state.cameraReady && state.hasFlashUnit,
+                compact = compact,
                 onClick = viewModel::toggleTorch,
             )
         }
@@ -572,6 +595,7 @@ private fun RoundControl(
     active: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val background by animateColorAsState(
@@ -590,9 +614,10 @@ private fun RoundControl(
         else -> Color.White.copy(alpha = 0.38f)
     }
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        val buttonSize = if (compact) 46.dp else 58.dp
         Box(
             modifier = Modifier
-                .size(58.dp)
+                .size(buttonSize)
                 .clip(CircleShape)
                 .pressClickable(enabled = enabled, pressedScale = 0.90f, onClick = onClick)
                 .background(background)
@@ -602,11 +627,11 @@ private fun RoundControl(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                modifier = Modifier.size(27.dp),
+                modifier = Modifier.size(if (compact) 22.dp else 27.dp),
                 tint = iconTint,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
