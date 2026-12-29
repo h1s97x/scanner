@@ -99,9 +99,14 @@ import com.zenkit.scanner.ui.theme.ScannerTheme
 fun ScannerApp(
     viewModel: ScannerViewModel,
     controller: ScanCameraController,
+    pickImageRequest: Int = 0,
 ) {
     ScannerTheme {
-        ScannerContent(viewModel = viewModel, controller = controller)
+        ScannerContent(
+            viewModel = viewModel,
+            controller = controller,
+            pickImageRequest = pickImageRequest,
+        )
     }
 }
 
@@ -109,6 +114,7 @@ fun ScannerApp(
 private fun ScannerContent(
     viewModel: ScannerViewModel,
     controller: ScanCameraController,
+    pickImageRequest: Int = 0,
 ) {
     val palette = LocalScannerPalette.current
     val context = LocalContext.current
@@ -136,6 +142,11 @@ private fun ScannerContent(
     }
     val launchImagePicker = {
         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    // 快捷方式/小组件请求相册识图时自动拉起照片选择器
+    LaunchedEffect(pickImageRequest) {
+        if (pickImageRequest > 0) launchImagePicker()
     }
 
     // 从系统设置返回时重新检查权限（用户可能手动开启 / 关闭）

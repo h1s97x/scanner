@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">扫一扫</string>
+    <string name="shortcut_scan_short">开始扫码</string>
+    <string name="shortcut_scan_long">打开扫一扫开始识别</string>
+    <string name="shortcut_pick_short">相册识图</string>
+    <string name="shortcut_pick_long">从相册选择图片识别</string>
+    <string name="widget_description">快速打开扫一扫，或直接从相册选择图片识别</string>
+    <string name="widget_scan_label">扫一扫</string>
+    <string name="widget_pick_label">相册识图</string>
 </resources>
