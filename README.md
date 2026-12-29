@@ -35,7 +35,7 @@
 ./gradlew :app:assembleDebug -PzenkitCommonPath=<zenkit-common 路径>
 ```
 
-Debug APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`，安装到设备即可使用。
+Debug APK 输出到 `app/build/outputs/apk/debug/app-debug.apk`，安装到设备即可使用。真机与模拟器验收步骤见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)。
 
 ## 权限与隐私
 
