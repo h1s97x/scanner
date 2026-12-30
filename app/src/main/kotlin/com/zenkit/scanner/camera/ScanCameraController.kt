@@ -15,6 +15,7 @@ interface ScanCameraController {
         fun onCameraBound(capabilities: ScanCameraCapabilities)
         fun onCameraUnavailable(message: String)
         fun onBarcodeScanned(result: ScanResult)
+        fun onFocusCompleted(success: Boolean) {}
     }
 
     var listener: Listener?

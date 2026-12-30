@@ -131,18 +131,33 @@ class CameraXScanController(
     }
 
     override fun focusAt(normalizedX: Float, normalizedY: Float) {
-        val target = camera ?: return
-        val view = previewView ?: return
+        val target = camera ?: run {
+            listener?.onFocusCompleted(false)
+            return
+        }
+        val view = previewView ?: run {
+            listener?.onFocusCompleted(false)
+            return
+        }
+        if (view.width <= 0 || view.height <= 0) return
         val x = normalizedX.coerceIn(0f, 1f) * view.width
         val y = normalizedY.coerceIn(0f, 1f) * view.height
-        if (view.width <= 0 || view.height <= 0) return
         runCatching {
             val point = view.meteringPointFactory.createPoint(x, y)
             val action = FocusMeteringAction.Builder(
                 point,
                 FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
             ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-            target.cameraControl.startFocusAndMetering(action)
+            val future = target.cameraControl.startFocusAndMetering(action)
+            future.addListener(
+                {
+                    val success = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
+                    if (attached) listener?.onFocusCompleted(success)
+                },
+                mainExecutor,
+            )
+        }.onFailure {
+            listener?.onFocusCompleted(false)
         }
     }
 
