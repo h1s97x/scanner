@@ -2,6 +2,7 @@ package com.zenkit.scanner.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,6 +64,8 @@ fun ResultScreen(
     onOpenLink: () -> Unit,
     onShare: () -> Unit,
     onScanAgain: () -> Unit,
+    alternatives: List<ScanResult> = emptyList(),
+    onSelectAlternative: (ScanResult) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalScannerPalette.current
@@ -151,6 +154,63 @@ fun ResultScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.onAccentSoft,
                             )
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    // 同一图片中的其他码
+                    if (alternatives.size > 1) {
+                        Spacer(Modifier.height(12.dp))
+                        RevealOnEnter(key = revealKey, index = 2, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "同一图片中的其他结果（${alternatives.size}）",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.muted,
+                                    modifier = Modifier.padding(start = 4.dp),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    alternatives.forEach { item ->
+                                        val selected = item == result
+                                        Column(
+                                            modifier = Modifier
+                                                .widthIn(max = 220.dp)
+                                                .clip(ScannerShapes.Row)
+                                                .pressClickable(
+                                                    enabled = !selected,
+                                                    pressedScale = 0.97f,
+                                                    onClick = { onSelectAlternative(item) },
+                                                )
+                                                .background(if (selected) palette.accentSoft else palette.surface)
+                                                .border(1.dp, palette.hairline, ScannerShapes.Row)
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                        ) {
+                                            Text(
+                                                text = item.badgeText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.accentText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = item.rawText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (selected) palette.onAccentSoft else palette.text,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 

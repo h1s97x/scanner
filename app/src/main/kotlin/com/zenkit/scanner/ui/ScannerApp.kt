@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.domain.ContactInfo
 import com.zenkit.scanner.domain.EmailInfo
+import com.zenkit.scanner.domain.ImageScanBatch
 import com.zenkit.scanner.domain.PermissionPolicy
 import com.zenkit.scanner.domain.ScanResult
 import com.zenkit.scanner.domain.SmsInfo
@@ -133,9 +134,14 @@ private fun ScannerContent(
     }
 
     val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) viewModel.scanImage(uri.toString())
+        ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val selected = uris.map { it.toString() }
+        if (selected.size > ImageScanBatch.MAX_IMAGES) {
+            viewModel.notify("单次最多识别 ${ImageScanBatch.MAX_IMAGES} 张，已取前 ${ImageScanBatch.MAX_IMAGES} 张")
+        }
+        viewModel.scanImages(selected)
     }
     val launchImagePicker = {
         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -189,6 +195,9 @@ private fun ScannerContent(
     }
     BackHandler(enabled = state.resultOptions.isNotEmpty()) {
         viewModel.dismissImageResults()
+    }
+    BackHandler(enabled = state.imageScanGroups.isNotEmpty()) {
+        viewModel.dismissImageGroups()
     }
 
     val cameraAccess = PermissionPolicy.hasCameraAccess(grants)
@@ -293,6 +302,8 @@ private fun ScannerContent(
                         if (!shareScanText(context, current.shareText)) viewModel.notify("无法分享此内容")
                     },
                     onScanAgain = viewModel::closeResult,
+                    alternatives = state.resultAlternatives,
+                    onSelectAlternative = viewModel::switchResultAlternative,
                 )
             }
         }
@@ -334,6 +345,20 @@ private fun ScannerContent(
                 options = state.resultOptions,
                 onSelect = viewModel::selectImageResult,
                 onDismiss = viewModel::dismissImageResults,
+            )
+        }
+
+        // 多图识别结果：按图片分组展示，点选任意结果查看
+        AnimatedVisibility(
+            visible = state.imageScanGroups.isNotEmpty(),
+            enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)),
+            exit = fadeOut(tween(ScannerMotion.FAST_MS, easing = ScannerMotion.StandardEasing)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ImageScanBatchSheet(
+                groups = state.imageScanGroups,
+                onSelect = viewModel::selectImageGroupResult,
+                onDismiss = viewModel::dismissImageGroups,
             )
         }
 
@@ -403,7 +428,11 @@ private fun ScannerContent(
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "正在识别图片…",
+                        text = if (state.imageScanTotal > 1) {
+                            "正在识别图片 ${state.imageScanCompleted.coerceAtLeast(1)}/${state.imageScanTotal}"
+                        } else {
+                            "正在识别图片…"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.text,
                     )

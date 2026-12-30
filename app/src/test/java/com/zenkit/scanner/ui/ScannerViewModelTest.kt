@@ -6,6 +6,7 @@ import com.zenkit.scanner.camera.ScanCameraCapabilities
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.data.ImageScanOutcome
 import com.zenkit.scanner.data.ImageScanner
+import com.zenkit.scanner.domain.ImageScanBatch
 import com.zenkit.scanner.domain.InMemoryScanHistoryStore
 import com.zenkit.scanner.domain.InMemoryScanSettingsStore
 import com.zenkit.scanner.domain.ScanFormat
@@ -97,6 +98,7 @@ private class FakeImageScanner : ImageScanner {
     val sources = mutableListOf<String>()
     val receivedFormats = mutableListOf<Set<ScanFormat>>()
     var outcome: ImageScanOutcome = ImageScanOutcome.NotFound
+    val outcomes = mutableMapOf<String, ImageScanOutcome>()
     var gate: CompletableDeferred<ImageScanOutcome>? = null
     var error: Throwable? = null
 
@@ -105,7 +107,7 @@ private class FakeImageScanner : ImageScanner {
         receivedFormats += formats
         gate?.let { return it.await() }
         error?.let { throw it }
-        return outcome
+        return outcomes[uri] ?: outcome
     }
 }
 
@@ -1017,5 +1019,195 @@ class ScannerViewModelTest {
         assertEquals(ScanFormat.defaultSelection, viewModel.state.value.settings.enabledFormats)
         assertEquals(ScanFormat.defaultSelection, store.load().enabledFormats)
         assertEquals(ScanFormat.defaultSelection, controller.lastConfig?.enabledFormats)
+    }
+
+    @Test
+    fun multiImageScanGroupsResultsByImageAndPausesLiveScanning() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        controller.calls.clear()
+        val first = ScanResult("first", ScanFormat.QR_CODE)
+        val second = ScanResult("second", ScanFormat.CODE_128)
+        val third = ScanResult("third", ScanFormat.EAN_13)
+        scanner.outcomes["uri-1"] = ImageScanOutcome.Multiple(listOf(first, second))
+        scanner.outcomes["uri-2"] = ImageScanOutcome.NotFound
+        scanner.outcomes["uri-3"] = ImageScanOutcome.Failed("无法读取所选图片，请更换一张重试")
+        scanner.outcomes["uri-4"] = ImageScanOutcome.Found(third)
+
+        viewModel.scanImages(listOf("uri-1", "uri-2", "uri-3", "uri-4"))
+
+        val state = viewModel.state.value
+        assertEquals(listOf("uri-1", "uri-2", "uri-3", "uri-4"), scanner.sources)
+        assertEquals(4, state.imageScanGroups.size)
+        assertEquals(listOf(first, second), state.imageScanGroups[0].results)
+        assertTrue(state.imageScanGroups[1].results.isEmpty())
+        assertNull(state.imageScanGroups[1].error)
+        assertEquals("无法读取所选图片，请更换一张重试", state.imageScanGroups[2].error)
+        assertEquals(listOf(third), state.imageScanGroups[3].results)
+        assertEquals(0, state.imageScanCompleted)
+        assertEquals(0, state.imageScanTotal)
+        assertNull(state.result)
+        assertFalse(state.scanningImage)
+        assertFalse(state.torchOn)
+        assertEquals(listOf("setTorch:false", "setScanningEnabled:false"), controller.calls)
+
+        // 多图结果面板展示期间忽略实时扫码回调
+        controller.listener!!.onBarcodeScanned(ScanResult("live", ScanFormat.QR_CODE))
+        assertNull(viewModel.state.value.result)
+    }
+
+    @Test
+    fun multiImageScanUsesEnabledFormatsForEveryImage() {
+        val viewModel = newViewModel()
+        val selected = setOf(ScanFormat.QR_CODE)
+        viewModel.updateSettings(ScanSettings(enabledFormats = selected))
+        scanner.outcomes["uri-1"] = ImageScanOutcome.NotFound
+        scanner.outcomes["uri-2"] = ImageScanOutcome.NotFound
+
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+
+        assertEquals(listOf(selected, selected), scanner.receivedFormats)
+    }
+
+    @Test
+    fun multiImageWithoutAnyResultExplainsFailures() {
+        val viewModel = newViewModel()
+        scanner.outcomes["uri-1"] = ImageScanOutcome.NotFound
+        scanner.outcomes["uri-2"] = ImageScanOutcome.Failed("图片过大，无法识别，请更换一张重试")
+
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+
+        assertNull(viewModel.state.value.result)
+        assertTrue(viewModel.state.value.imageScanGroups.isEmpty())
+        assertFalse(viewModel.state.value.scanningImage)
+        assertEquals("1 张图片识别失败，其余 1 张未识别到二维码或条形码", viewModel.state.value.message)
+    }
+
+    @Test
+    fun multiImageWithSingleTotalResultOpensResultPageWithSameImageAlternatives() {
+        val viewModel = newViewModel()
+        val only = ScanResult("only", ScanFormat.QR_CODE)
+        scanner.outcomes["uri-1"] = ImageScanOutcome.NotFound
+        scanner.outcomes["uri-2"] = ImageScanOutcome.Multiple(listOf(only))
+
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+
+        assertEquals(only, viewModel.state.value.result)
+        assertTrue(viewModel.state.value.imageScanGroups.isEmpty())
+        assertEquals(listOf(only), viewModel.state.value.resultAlternatives)
+    }
+
+    @Test
+    fun selectingGroupResultKeepsSameImageAlternativesAndSwitchingRecordsHistory() {
+        val store = InMemoryScanHistoryStore()
+        val viewModel = newViewModel(historyStore = store)
+        val first = ScanResult("first", ScanFormat.QR_CODE)
+        val second = ScanResult("second", ScanFormat.CODE_128)
+        val other = ScanResult("other", ScanFormat.EAN_13)
+        scanner.outcomes["uri-1"] = ImageScanOutcome.Multiple(listOf(first, second))
+        scanner.outcomes["uri-2"] = ImageScanOutcome.Found(other)
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+
+        viewModel.selectImageGroupResult(second)
+        assertEquals(second, viewModel.state.value.result)
+        assertEquals(listOf(first, second), viewModel.state.value.resultAlternatives)
+        assertTrue(viewModel.state.value.imageScanGroups.isEmpty())
+        assertEquals(listOf(second), store.load())
+
+        // 切换同图其他结果并写入历史
+        viewModel.switchResultAlternative(first)
+        assertEquals(first, viewModel.state.value.result)
+        assertEquals(listOf(first, second), store.load())
+
+        // 不在候选内的结果不触发切换
+        viewModel.switchResultAlternative(other)
+        assertEquals(first, viewModel.state.value.result)
+
+        viewModel.closeResult()
+        assertTrue(viewModel.state.value.resultAlternatives.isEmpty())
+    }
+
+    @Test
+    fun selectingOneOfMultipleImageResultsKeepsAlternativesForSwitching() {
+        val viewModel = newViewModel()
+        val first = ScanResult("first", ScanFormat.QR_CODE)
+        val second = ScanResult("second", ScanFormat.CODE_128)
+        scanner.outcome = ImageScanOutcome.Multiple(listOf(first, second))
+        viewModel.scanImage("content://media/picker/40")
+
+        viewModel.selectImageResult(second)
+        assertEquals(second, viewModel.state.value.result)
+        assertEquals(listOf(first, second), viewModel.state.value.resultAlternatives)
+
+        // 不在候选内的结果不触发切换
+        viewModel.switchResultAlternative(ScanResult("nope", ScanFormat.QR_CODE))
+        assertEquals(second, viewModel.state.value.result)
+    }
+
+    @Test
+    fun dismissingImageGroupsRestoresTorchAndScanning() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.toggleTorch()
+        scanner.outcomes["uri-1"] = ImageScanOutcome.Found(ScanResult("a", ScanFormat.QR_CODE))
+        scanner.outcomes["uri-2"] = ImageScanOutcome.Found(ScanResult("b", ScanFormat.QR_CODE))
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+        assertEquals(2, viewModel.state.value.imageScanGroups.size)
+
+        controller.calls.clear()
+        viewModel.dismissImageGroups()
+        assertTrue(viewModel.state.value.imageScanGroups.isEmpty())
+        assertTrue(viewModel.state.value.torchOn)
+        assertEquals(listOf("setTorch:true", "setScanningEnabled:true"), controller.calls)
+
+        // 面板已关闭后重复关闭无副作用
+        controller.calls.clear()
+        viewModel.dismissImageGroups()
+        assertTrue(controller.calls.isEmpty())
+
+        // 快捷方式重置同样会收起多图结果面板
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+        assertEquals(2, viewModel.state.value.imageScanGroups.size)
+        controller.calls.clear()
+        viewModel.resetToScanning()
+        assertTrue(viewModel.state.value.imageScanGroups.isEmpty())
+    }
+
+    @Test
+    fun multiImageScanSkipsBlanksDeduplicatesAndCapsAtLimit() {
+        val viewModel = newViewModel()
+        scanner.outcome = ImageScanOutcome.Found(ScanResult("x", ScanFormat.QR_CODE))
+        val many = (1..25).map { "uri-$it" }
+
+        viewModel.scanImages(listOf("uri-1", "  ", "uri-1", "uri-2") + many)
+
+        assertEquals(ImageScanBatch.MAX_IMAGES, scanner.sources.size)
+        assertEquals("uri-1", scanner.sources.first())
+        assertEquals(1, scanner.sources.count { it == "uri-1" })
+        assertEquals(ImageScanBatch.MAX_IMAGES, viewModel.state.value.imageScanGroups.size)
+    }
+
+    @Test
+    fun focusFailureShowsHintOnlyWhileScanning() {
+        val viewModel = newViewModel()
+
+        // 相机未就绪时不提示
+        controller.listener!!.onFocusCompleted(false)
+        assertNull(viewModel.state.value.message)
+
+        bindCamera()
+        controller.listener!!.onFocusCompleted(true)
+        assertNull(viewModel.state.value.message)
+
+        controller.listener!!.onFocusCompleted(false)
+        assertEquals("对焦失败，请调整距离后重试", viewModel.state.value.message)
+
+        // 结果页展示期间不打扰
+        viewModel.consumeMessage()
+        controller.listener!!.onBarcodeScanned(ScanResult("x", ScanFormat.QR_CODE))
+        controller.listener!!.onFocusCompleted(false)
+        assertNull(viewModel.state.value.message)
     }
 }
