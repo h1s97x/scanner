@@ -46,6 +46,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -167,10 +169,18 @@ fun ScannerScreen(
         } else {
             minOf(maxWidth * 0.74f, maxHeight * 0.46f, 280.dp)
         }
-        val overlayOpen = state.result != null || state.resultOptions.isNotEmpty()
+        val overlayOpen = state.result != null ||
+            state.resultOptions.isNotEmpty() ||
+            state.imageScanGroups.isNotEmpty()
         val scanningActive = state.cameraReady && !overlayOpen && !state.scanningImage && !sheetOpen
         val controlsEnabled = state.cameraError == null && !overlayOpen && !state.scanningImage
         val gestureEnabled = state.cameraReady && !overlayOpen && !state.scanningImage
+        val zoomSliderVisible = state.cameraReady &&
+            state.maxZoomRatio > 1.01f &&
+            state.cameraError == null &&
+            !overlayOpen &&
+            !state.scanningImage &&
+            !sheetOpen
 
         AndroidView(
             factory = { previewView },
@@ -387,8 +397,8 @@ fun ScannerScreen(
                 ),
         )
 
-        // 底部操作：相册 / 手电筒
-        Row(
+        // 底部操作：变焦滑块 + 相册 / 手电筒
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .widthIn(max = 560.dp)
@@ -398,37 +408,90 @@ fun ScannerScreen(
                     horizontal = if (compact) 64.dp else 44.dp,
                     vertical = if (compact) 12.dp else 30.dp,
                 ),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundControl(
-                icon = ScannerIcons.Album,
-                label = "相册",
-                active = false,
-                enabled = controlsEnabled,
-                compact = compact,
-                onClick = onPickImage,
-            )
-            RoundControl(
-                icon = if (state.torchOn) ScannerIcons.FlashOn else ScannerIcons.FlashOff,
-                label = when {
-                    !state.hasFlashUnit -> "无闪光灯"
-                    state.torchOn -> "手电筒 · 开"
-                    else -> "手电筒"
-                },
-                active = state.torchOn,
-                enabled = controlsEnabled && state.cameraReady && state.hasFlashUnit,
-                compact = compact,
-                onClick = viewModel::toggleTorch,
-            )
-            if (state.batchItems.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = zoomSliderVisible,
+                enter = fadeIn(tween(ScannerMotion.MEDIUM_MS, easing = ScannerMotion.StandardEasing)),
+                exit = fadeOut(tween(ScannerMotion.FAST_MS)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ScannerShapes.Pill)
+                        .background(Color(0x66000000))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), ScannerShapes.Pill)
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "1×",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                    )
+                    Slider(
+                        value = state.zoomRatio.coerceIn(1f, state.maxZoomRatio.coerceAtLeast(1f)),
+                        onValueChange = viewModel::setZoomRatio,
+                        valueRange = 1f..state.maxZoomRatio.coerceAtLeast(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = PreviewColors.Accent,
+                            activeTrackColor = PreviewColors.Accent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.26f),
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.1f×", state.maxZoomRatio.coerceAtLeast(1f)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 RoundControl(
-                    icon = ScannerIcons.Copy,
-                    label = "批量 ${state.batchItems.size}",
+                    icon = ScannerIcons.Album,
+                    label = "相册",
                     active = false,
                     enabled = controlsEnabled,
                     compact = compact,
-                    onClick = { showBatch = true },
+                    onClick = onPickImage,
+                )
+                RoundControl(
+                    icon = if (state.torchOn) ScannerIcons.FlashOn else ScannerIcons.FlashOff,
+                    label = when {
+                        !state.hasFlashUnit -> "无闪光灯"
+                        state.torchOn -> "手电筒 · 开"
+                        else -> "手电筒"
+                    },
+                    active = state.torchOn,
+                    enabled = controlsEnabled && state.cameraReady && state.hasFlashUnit,
+                    compact = compact,
+                    onClick = viewModel::toggleTorch,
+                )
+                if (state.batchItems.isNotEmpty()) {
+                    RoundControl(
+                        icon = ScannerIcons.Copy,
+                        label = "批量 ${state.batchItems.size}",
+                        active = false,
+                        enabled = controlsEnabled,
+                        compact = compact,
+                        onClick = { showBatch = true },
+                    )
+                }
+            }
+            if (state.cameraReady && !state.hasFlashUnit) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "当前设备无闪光灯，手电筒不可用",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.62f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
