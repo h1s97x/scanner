@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.zenkit.scanner.domain.FrameResolution
+import com.zenkit.scanner.domain.ScanFormat
 import com.zenkit.scanner.domain.ScanSettings
 import com.zenkit.scanner.ui.components.PreviewColors
 import com.zenkit.scanner.ui.components.ScannerIcons
@@ -170,6 +171,68 @@ fun ScannerSettingsSheet(
                     }
                 }
             }
+            Spacer(Modifier.height(18.dp))
+
+            val enabledFormats = normalized.enabledFormats
+            val allFormats = ScanFormat.supported
+            val qrFormats = ScanFormat.supported.filter { it.kindLabel == "二维码" }.toSet()
+            val barcodeFormats = ScanFormat.supported.filter { it.kindLabel == "条形码" }.toSet()
+            SettingSection(
+                title = "识别码制",
+                hint = "当前已选 ${enabledFormats.size}/${allFormats.size} 种，只识别勾选的码制（至少保留一种），取消不用的码制可减少误识别",
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                ) {
+                    SettingChip(
+                        label = "全选",
+                        selected = enabledFormats.size == allFormats.size,
+                        onClick = { onSettingsChange(normalized.copy(enabledFormats = ScanFormat.defaultSelection)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SettingChip(
+                        label = "仅二维码",
+                        selected = enabledFormats == qrFormats,
+                        onClick = { onSettingsChange(normalized.copy(enabledFormats = qrFormats)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SettingChip(
+                        label = "仅条形码",
+                        selected = enabledFormats == barcodeFormats,
+                        onClick = { onSettingsChange(normalized.copy(enabledFormats = barcodeFormats)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                allFormats.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    ) {
+                        pair.forEach { format ->
+                            val selected = format in enabledFormats
+                            SettingChip(
+                                label = format.displayName,
+                                selected = selected,
+                                onClick = {
+                                    val next = when {
+                                        selected && enabledFormats.size > 1 -> enabledFormats - format
+                                        selected -> enabledFormats
+                                        else -> enabledFormats + format
+                                    }
+                                    onSettingsChange(normalized.copy(enabledFormats = next))
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+
             SettingSection(
                 title = "连续 / 批量扫码",
                 hint = "识别成功后轻提示并自动回到取景，结果累积到批量列表，适合一次连续扫描多个码",
