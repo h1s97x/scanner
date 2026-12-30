@@ -41,4 +41,38 @@ class ScanContentRiskTest {
             ScanContentType.entries.mapNotNull { ScanContentRisk.actionPrompt(it)?.confirmLabel }.toSet(),
         )
     }
+
+    @Test
+    fun promptsPrefixTargetOnlyWhenProvided() {
+        ScanContentType.entries.filter { it != ScanContentType.TEXT }.forEach { type ->
+            val plain = ScanContentRisk.actionPrompt(type)
+            val targeted = ScanContentRisk.actionPrompt(type, "示例目标")
+            assertNotNull(plain)
+            assertNotNull(targeted)
+            assertTrue(!plain.message.startsWith("目标："), "plain prompt for $type should not carry target")
+            assertTrue(targeted.message.startsWith("目标：示例目标\n"), "targeted prompt for $type should start with target")
+            assertEquals(plain.title, targeted.title)
+            assertEquals(plain.confirmLabel, targeted.confirmLabel)
+            assertEquals(plain.message, targeted.message.removePrefix("目标：示例目标\n"))
+            assertEquals(plain, ScanContentRisk.actionPrompt(type, "   "))
+        }
+        assertEquals(ScanContentRisk.actionPrompt(ScanContentType.WIFI, "Home"), ScanContentRisk.actionPrompt(ScanContentType.WIFI, " Home "))
+    }
+
+    @Test
+    fun linkPromptForIncludesHostAndInspectorWarnings() {
+        val plain = ScanContentRisk.linkPromptFor("https://example.com/a")
+        assertEquals("确认打开外部链接？", plain.title)
+        assertTrue(plain.message.startsWith("目标：example.com · HTTPS\n"))
+        assertTrue(!plain.message.contains("风险提醒"))
+        assertTrue(plain.message.contains("浏览器"))
+
+        val risky = ScanContentRisk.linkPromptFor("http://trusted.com@evil.example/login")
+        assertTrue(risky.message.startsWith("目标：evil.example · HTTP 明文\n"))
+        assertTrue(risky.message.contains("风险提醒："))
+        assertTrue(risky.message.contains("明文"))
+        assertTrue(risky.message.contains("@"))
+
+        assertEquals(ScanContentRisk.openLinkPrompt(), ScanContentRisk.linkPromptFor("not a link"))
+    }
 }

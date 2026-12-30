@@ -242,7 +242,7 @@ fun BatchScanSheet(
 
         pendingLink?.let { item ->
             ExternalConfirmDialog(
-                prompt = ScanContentRisk.openLinkPrompt(),
+                prompt = ScanContentRisk.linkPromptFor(item.rawText),
                 onConfirm = {
                     pendingLink = null
                     onOpenLink(item)
