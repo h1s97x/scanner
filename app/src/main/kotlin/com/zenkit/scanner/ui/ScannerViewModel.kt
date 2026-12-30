@@ -186,9 +186,19 @@ class ScannerViewModel(
     /** 接收系统分享面板或快捷方式传入的图片：先收起当前结果或选择面板，再立即识别。 */
     fun scanSharedImage(uri: String) {
         if (uri.isBlank()) return
+        scanSharedImages(listOf(uri))
+    }
+
+    /** 接收系统分享面板传入的多张图片：先收起当前结果或选择面板，再按相册批量流程逐张识别。 */
+    fun scanSharedImages(uris: List<String>) {
+        val targets = uris.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (targets.isEmpty()) return
         if (_state.value.scanningImage) return
         resetToScanning()
-        scanImage(uri)
+        if (targets.size > ImageScanBatch.MAX_IMAGES) {
+            notify("单次最多识别 ${ImageScanBatch.MAX_IMAGES} 张，已取前 ${ImageScanBatch.MAX_IMAGES} 张")
+        }
+        scanImages(targets)
     }
 
     /** 设置或历史面板开合时暂停 / 恢复实时扫描，避免面板操作期间被扫码结果打断。 */

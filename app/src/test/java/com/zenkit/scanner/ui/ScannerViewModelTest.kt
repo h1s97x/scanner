@@ -871,6 +871,72 @@ class ScannerViewModelTest {
     }
 
     @Test
+    fun sharedMultipleImagesCloseOverlaysAndScanAsBatch() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        val previous = ScanResult("previous", ScanFormat.QR_CODE)
+        controller.listener!!.onBarcodeScanned(previous)
+        assertEquals(previous, viewModel.state.value.result)
+
+        val first = ScanResult("first", ScanFormat.QR_CODE)
+        val second = ScanResult("second", ScanFormat.CODE_128)
+        scanner.outcomes["shared-1"] = ImageScanOutcome.Found(first)
+        scanner.outcomes["shared-2"] = ImageScanOutcome.Found(second)
+
+        viewModel.scanSharedImages(listOf("shared-1", "shared-2"))
+
+        val state = viewModel.state.value
+        assertNull(state.result)
+        assertFalse(state.scanningImage)
+        assertEquals(0, state.imageScanTotal)
+        assertEquals(2, state.imageScanGroups.size)
+        assertEquals(listOf(first, second), state.imageScanGroups.flatMap { it.results })
+        assertEquals(listOf("shared-1", "shared-2"), scanner.sources)
+        // 多图结果在选定后才写入历史
+        assertEquals(listOf(previous), state.history)
+        viewModel.selectImageGroupResult(second)
+        assertEquals(second, viewModel.state.value.result)
+        assertEquals(listOf(second, previous), viewModel.state.value.history)
+    }
+
+    @Test
+    fun sharedMultipleImagesSkipBlanksDeduplicateCapAndIgnoreWhileScanning() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+
+        // 空白地址不触发识别
+        viewModel.scanSharedImages(listOf(" ", ""))
+        assertTrue(scanner.sources.isEmpty())
+        assertNull(viewModel.state.value.message)
+
+        // 去重并按上限截断，超出时给出提示
+        scanner.outcome = ImageScanOutcome.Found(ScanResult("x", ScanFormat.QR_CODE))
+        val many = (1..25).map { "shared-$it" }
+        viewModel.scanSharedImages(listOf(" ", "shared-1", "shared-1", "shared-2") + many)
+        assertEquals(ImageScanBatch.MAX_IMAGES, scanner.sources.size)
+        assertEquals(1, scanner.sources.count { it == "shared-1" })
+        assertEquals(
+            "单次最多识别 ${ImageScanBatch.MAX_IMAGES} 张，已取前 ${ImageScanBatch.MAX_IMAGES} 张",
+            viewModel.state.value.message,
+        )
+        assertEquals(ImageScanBatch.MAX_IMAGES, viewModel.state.value.imageScanGroups.size)
+
+        // 识别进行中忽略新的分享请求
+        val gate = CompletableDeferred<ImageScanOutcome>()
+        scanner.gate = gate
+        scanner.sources.clear()
+        viewModel.consumeMessage()
+        viewModel.scanSharedImages(listOf("shared-a", "shared-b"))
+        assertTrue(viewModel.state.value.scanningImage)
+        assertEquals(listOf("shared-a"), scanner.sources)
+        viewModel.scanSharedImages(listOf("shared-c"))
+        assertEquals(listOf("shared-a"), scanner.sources)
+        assertTrue(viewModel.state.value.scanningImage)
+        assertEquals(2, viewModel.state.value.imageScanTotal)
+        viewModel.cancelImageScan()
+    }
+
+    @Test
     fun dismissingMultipleImageResultsRestoresScanningAndIgnoresLiveBarcodes() {
         val scheduler = ManualScheduler()
         val viewModel = newViewModel(scheduler)

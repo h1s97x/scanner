@@ -53,11 +53,15 @@ class MainActivity : ComponentActivity() {
         consumeActionIntent(intent)
     }
 
-    /** 处理系统分享面板送来的图片（ACTION_SEND）。 */
+    /** 处理系统分享面板送来的图片：单张（ACTION_SEND）或多张（ACTION_SEND_MULTIPLE）。 */
     private fun consumeShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
-        val uri = sharedImageUri(intent) ?: return
-        viewModel.scanSharedImage(uri)
+        when (intent?.action) {
+            Intent.ACTION_SEND -> sharedImageUri(intent)?.let(viewModel::scanSharedImage)
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = sharedImageUris(intent)
+                if (uris.isNotEmpty()) viewModel.scanSharedImages(uris)
+            }
+        }
     }
 
     /** 处理快捷方式与小组件动作：PICK_IMAGE 拉起相册选图，SCAN 收起结果回到取景。 */
@@ -73,6 +77,18 @@ class MainActivity : ComponentActivity() {
         val stream = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
         val fallback = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
         return (stream ?: fallback)?.toString()
+    }
+
+    /** 读取多图分享的 URI 列表：优先 EXTRA_STREAM，缺失时回退 clipData，再回退单图 EXTRA_STREAM。 */
+    @Suppress("DEPRECATION")
+    private fun sharedImageUris(intent: Intent): List<String> {
+        val streams = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        val clipUris = intent.clipData?.let { clip ->
+            (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        }.orEmpty()
+        val resolved = if (streams.isNotEmpty()) streams else clipUris
+        if (resolved.isEmpty()) return listOfNotNull(sharedImageUri(intent))
+        return resolved.mapNotNull { it?.toString() }
     }
 
     companion object {
