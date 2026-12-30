@@ -319,6 +319,7 @@ private fun ScannerContent(
             if (current != null) {
                 ContinuousResultBanner(
                     rawText = current.rawText,
+                    batchCount = state.batchItems.size,
                     onDismiss = viewModel::closeResult,
                 )
             }
@@ -448,6 +449,7 @@ private fun ScannerContent(
 @Composable
 private fun ContinuousResultBanner(
     rawText: String,
+    batchCount: Int,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -479,7 +481,7 @@ private fun ContinuousResultBanner(
         Spacer(Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "识别成功 · 即将继续扫码",
+                text = "识别成功 · 已收集 $batchCount 个 · 即将继续扫码",
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White,
             )

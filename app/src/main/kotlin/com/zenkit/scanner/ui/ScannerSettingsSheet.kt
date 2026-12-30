@@ -171,8 +171,8 @@ fun ScannerSettingsSheet(
                 }
             }
             SettingSection(
-                title = "连续扫码",
-                hint = "识别成功后轻提示并自动回到取景，适合连续扫描多个码",
+                title = "连续 / 批量扫码",
+                hint = "识别成功后轻提示并自动回到取景，结果累积到批量列表，适合一次连续扫描多个码",
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

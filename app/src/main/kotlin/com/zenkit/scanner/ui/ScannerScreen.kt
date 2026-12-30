@@ -112,11 +112,13 @@ fun ScannerScreen(
     SideEffect { state.cameraError?.let { lastError = it } }
     var showSettings by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
-    val sheetOpen = showSettings || showHistory
+    var showBatch by remember { mutableStateOf(false) }
+    val sheetOpen = showSettings || showHistory || showBatch
     LaunchedEffect(sheetOpen) { viewModel.setSheetsOpen(sheetOpen) }
     DisposableEffect(Unit) { onDispose { viewModel.setSheetsOpen(false) } }
     BackHandler(enabled = showSettings) { showSettings = false }
     BackHandler(enabled = !showSettings && showHistory) { showHistory = false }
+    BackHandler(enabled = !showSettings && !showHistory && showBatch) { showBatch = false }
 
     // 点击对焦提示圈
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -404,6 +406,16 @@ fun ScannerScreen(
                 compact = compact,
                 onClick = viewModel::toggleTorch,
             )
+            if (state.batchItems.isNotEmpty()) {
+                RoundControl(
+                    icon = ScannerIcons.Copy,
+                    label = "批量 ${state.batchItems.size}",
+                    active = false,
+                    enabled = controlsEnabled,
+                    compact = compact,
+                    onClick = { showBatch = true },
+                )
+            }
         }
 
         // 相机不可用错误卡片
@@ -534,6 +546,25 @@ fun ScannerScreen(
                 },
                 onClear = viewModel::clearHistory,
                 onDismiss = { showHistory = false },
+            )
+        }
+
+        // 批量扫描结果面板
+        AnimatedVisibility(
+            visible = showBatch,
+            enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)) +
+                slideInVertically(tween(320, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 8 },
+            exit = fadeOut(tween(160, easing = ScannerMotion.StandardEasing)) +
+                slideOutVertically(tween(240, easing = ScannerMotion.StandardEasing)) { full -> full / 10 },
+        ) {
+            BatchScanSheet(
+                items = state.batchItems,
+                onSelect = { item ->
+                    showBatch = false
+                    viewModel.openHistory(item)
+                },
+                onClear = viewModel::clearBatch,
+                onDismiss = { showBatch = false },
             )
         }
     }
