@@ -1190,6 +1190,71 @@ class ScannerViewModelTest {
     }
 
     @Test
+    fun cancelImageScanAbortsBatchAndIgnoresLateResults() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+        val gate = CompletableDeferred<ImageScanOutcome>()
+        scanner.gate = gate
+
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+        assertTrue(viewModel.state.value.scanningImage)
+        assertEquals(2, viewModel.state.value.imageScanTotal)
+        assertEquals(0, viewModel.state.value.imageScanCompleted)
+        assertEquals(listOf("uri-1"), scanner.sources)
+
+        viewModel.cancelImageScan()
+        val cancelled = viewModel.state.value
+        assertFalse(cancelled.scanningImage)
+        assertEquals(0, cancelled.imageScanTotal)
+        assertEquals(0, cancelled.imageScanCompleted)
+        assertEquals("已取消识别", cancelled.message)
+        assertTrue(cancelled.imageScanGroups.isEmpty())
+        assertNull(cancelled.result)
+
+        // 取消后迟到的解码结果不再回写，也不会继续识别剩余图片
+        gate.complete(ImageScanOutcome.Found(ScanResult("late", ScanFormat.QR_CODE)))
+        assertEquals(listOf("uri-1"), scanner.sources)
+        val after = viewModel.state.value
+        assertFalse(after.scanningImage)
+        assertNull(after.result)
+        assertTrue(after.imageScanGroups.isEmpty())
+        assertTrue(after.history.isEmpty())
+        assertTrue(after.resultOptions.isEmpty())
+    }
+
+    @Test
+    fun cancelImageScanIsIgnoredWhenIdleAndAllowsNewScan() {
+        val viewModel = newViewModel()
+        bindCamera(hasFlashUnit = true)
+
+        // 空闲时取消不产生提示
+        viewModel.cancelImageScan()
+        assertNull(viewModel.state.value.message)
+        assertFalse(viewModel.state.value.scanningImage)
+
+        // 取消后可重新发起相册识别
+        val gate = CompletableDeferred<ImageScanOutcome>()
+        scanner.gate = gate
+        viewModel.scanImages(listOf("uri-1", "uri-2"))
+        assertTrue(viewModel.state.value.scanningImage)
+        viewModel.cancelImageScan()
+        assertFalse(viewModel.state.value.scanningImage)
+
+        scanner.gate = null
+        val found = ScanResult("again", ScanFormat.QR_CODE)
+        scanner.outcomes["uri-3"] = ImageScanOutcome.Found(found)
+        viewModel.consumeMessage()
+        viewModel.scanImages(listOf("uri-3"))
+        assertEquals(found, viewModel.state.value.result)
+        assertEquals(listOf(found), viewModel.state.value.history)
+
+        // 已有结果时取消不会清掉结果
+        viewModel.cancelImageScan()
+        assertEquals(found, viewModel.state.value.result)
+        assertFalse(viewModel.state.value.scanningImage)
+    }
+
+    @Test
     fun focusFailureShowsHintOnlyWhileScanning() {
         val viewModel = newViewModel()
 

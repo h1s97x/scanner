@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -143,6 +144,7 @@ class ScannerViewModel(
         imageJob = workScope.launch {
             val groups = mutableListOf<ImageScanGroup>()
             targets.forEachIndexed { index, uri ->
+                ensureActive()
                 val outcome = try {
                     imageScanner.scan(uri, formats)
                 } catch (cancelled: CancellationException) {
@@ -150,6 +152,8 @@ class ScannerViewModel(
                 } catch (_: Throwable) {
                     ImageScanOutcome.Failed("图片识别失败，请更换一张重试")
                 }
+                // 识别过程中被用户取消时丢弃本轮结果，不再更新进度或展示面板
+                ensureActive()
                 val group = when (outcome) {
                     is ImageScanOutcome.Found -> ImageScanGroup(index + 1, uri, results = listOf(outcome.result))
                     is ImageScanOutcome.Multiple -> ImageScanGroup(index + 1, uri, results = outcome.results)
@@ -159,7 +163,23 @@ class ScannerViewModel(
                 groups += group
                 _state.update { it.copy(imageScanCompleted = index + 1) }
             }
+            ensureActive()
             finishImageScan(groups)
+        }
+    }
+
+    /** 取消正在进行的相册批量识别，回到取景并提示已取消；没有识别任务时忽略。 */
+    fun cancelImageScan() {
+        if (!_state.value.scanningImage) return
+        imageJob?.cancel()
+        imageJob = null
+        _state.update {
+            it.copy(
+                scanningImage = false,
+                imageScanCompleted = 0,
+                imageScanTotal = 0,
+                message = "已取消识别",
+            )
         }
     }
 

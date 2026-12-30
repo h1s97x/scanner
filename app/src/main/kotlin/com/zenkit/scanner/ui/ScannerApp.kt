@@ -86,6 +86,7 @@ import com.zenkit.scanner.ui.components.PreviewColors
 import com.zenkit.scanner.ui.components.ScannerIcons
 import com.zenkit.scanner.ui.components.ScannerLoadingBar
 import com.zenkit.scanner.ui.components.ScannerMotion
+import com.zenkit.scanner.ui.components.ScannerPillButton
 import com.zenkit.scanner.ui.components.pressClickable
 import com.zenkit.scanner.ui.components.rememberScannerHaptics
 import com.zenkit.scanner.ui.theme.LocalScannerPalette
@@ -198,6 +199,9 @@ private fun ScannerContent(
     }
     BackHandler(enabled = state.imageScanGroups.isNotEmpty()) {
         viewModel.dismissImageGroups()
+    }
+    BackHandler(enabled = state.scanningImage) {
+        viewModel.cancelImageScan()
     }
 
     val cameraAccess = PermissionPolicy.hasCameraAccess(grants)
@@ -449,6 +453,13 @@ private fun ScannerContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp),
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    ScannerPillButton(
+                        text = "取消识别",
+                        onClick = viewModel::cancelImageScan,
+                        primary = false,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
