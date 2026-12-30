@@ -28,5 +28,7 @@ data class ScannerUiState(
     val settings: ScanSettings = ScanSettings(),
     val zoomRatio: Float = 1f,
     val maxZoomRatio: Float = 1f,
+    /** 是否已长按锁定对焦与曝光（锁定后点击画面解除）。 */
+    val focusLocked: Boolean = false,
     val history: List<ScanResult> = emptyList(),
 )

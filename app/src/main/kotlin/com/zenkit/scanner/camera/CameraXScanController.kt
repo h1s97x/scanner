@@ -131,6 +131,20 @@ class CameraXScanController(
     }
 
     override fun focusAt(normalizedX: Float, normalizedY: Float) {
+        startFocusMetering(normalizedX, normalizedY, lock = false)
+    }
+
+    override fun lockFocusAt(normalizedX: Float, normalizedY: Float) {
+        startFocusMetering(normalizedX, normalizedY, lock = true)
+    }
+
+    override fun unlockFocus() {
+        val target = camera ?: return
+        runCatching { target.cameraControl.cancelFocusAndMetering() }
+    }
+
+    /** [lock] 为 true 时使用 disableAutoCancel 持续锁定 AF / AE，否则 3 秒后自动恢复连续对焦。 */
+    private fun startFocusMetering(normalizedX: Float, normalizedY: Float, lock: Boolean) {
         val target = camera ?: run {
             listener?.onFocusCompleted(false)
             return
@@ -144,11 +158,16 @@ class CameraXScanController(
         val y = normalizedY.coerceIn(0f, 1f) * view.height
         runCatching {
             val point = view.meteringPointFactory.createPoint(x, y)
-            val action = FocusMeteringAction.Builder(
+            val builder = FocusMeteringAction.Builder(
                 point,
                 FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
-            ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
-            val future = target.cameraControl.startFocusAndMetering(action)
+            )
+            if (lock) {
+                builder.disableAutoCancel()
+            } else {
+                builder.setAutoCancelDuration(3, TimeUnit.SECONDS)
+            }
+            val future = target.cameraControl.startFocusAndMetering(builder.build())
             future.addListener(
                 {
                     val success = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)

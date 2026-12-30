@@ -108,7 +108,17 @@ class ScannerViewModel(
         torchBeforeResult = false
         cancelTorchTimeout()
         cancelContinuousResume()
-        _state.update { it.copy(cameraError = null, cameraReady = false, hasFlashUnit = false, torchOn = false, zoomRatio = 1f, maxZoomRatio = 1f) }
+        _state.update {
+            it.copy(
+                cameraError = null,
+                cameraReady = false,
+                hasFlashUnit = false,
+                torchOn = false,
+                zoomRatio = 1f,
+                maxZoomRatio = 1f,
+                focusLocked = false,
+            )
+        }
         controller.setZoomRatio(1f)
         // 先同步关闭引擎内的手电筒请求，避免重试绑定相机时又按旧请求点亮
         controller.setTorch(false)
@@ -393,7 +403,7 @@ class ScannerViewModel(
         controller.setZoomRatio(clamped)
     }
 
-    /** 点击取景画面触发自动对焦/测光。 */
+    /** 点击取景画面触发自动对焦/测光；若此前已锁定对焦与曝光则先解除锁定。 */
     fun focusAt(normalizedX: Float, normalizedY: Float) {
         val current = _state.value
         if (
@@ -404,7 +414,26 @@ class ScannerViewModel(
         ) {
             return
         }
+        if (current.focusLocked) {
+            controller.unlockFocus()
+            _state.update { it.copy(focusLocked = false) }
+        }
         controller.focusAt(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f))
+    }
+
+    /** 长按取景画面：在指定位置锁定对焦与曝光，锁定后点击画面解除。 */
+    fun lockFocusAt(normalizedX: Float, normalizedY: Float) {
+        val current = _state.value
+        if (
+            !current.cameraReady ||
+            current.result != null ||
+            current.resultOptions.isNotEmpty() ||
+            current.imageScanGroups.isNotEmpty()
+        ) {
+            return
+        }
+        controller.lockFocusAt(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f))
+        _state.update { it.copy(focusLocked = true) }
     }
 
     fun consumeMessage() {
@@ -425,6 +454,7 @@ class ScannerViewModel(
                 torchOn = if (hasFlash) it.torchOn else false,
                 maxZoomRatio = maxZoom,
                 zoomRatio = it.zoomRatio.coerceIn(1f, maxZoom),
+                focusLocked = false,
             )
         }
         if (!hasFlash && wasTorchOn) {
@@ -444,6 +474,7 @@ class ScannerViewModel(
                 cameraError = message,
                 zoomRatio = 1f,
                 maxZoomRatio = 1f,
+                focusLocked = false,
             )
         }
     }
@@ -490,6 +521,10 @@ class ScannerViewModel(
         cancelContinuousResume()
         controller.setTorch(false)
         controller.setScanningEnabled(false)
+        if (_state.value.focusLocked) {
+            controller.unlockFocus()
+            _state.update { it.copy(focusLocked = false) }
+        }
     }
 
     private fun presentResult(

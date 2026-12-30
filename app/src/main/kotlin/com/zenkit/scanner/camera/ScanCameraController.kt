@@ -42,6 +42,12 @@ interface ScanCameraController {
     /** 在预览画面归一化坐标 [0,1] 处触发自动对焦/测光。 */
     fun focusAt(normalizedX: Float, normalizedY: Float)
 
+    /** 在预览画面归一化坐标 [0,1] 处锁定对焦与曝光（长按画面触发），锁定后不再自动取消。 */
+    fun lockFocusAt(normalizedX: Float, normalizedY: Float)
+
+    /** 解除对焦与曝光锁定，恢复连续自动对焦测光。 */
+    fun unlockFocus()
+
     /** ViewModel 销毁时调用：释放相机与分析线程，之后不再使用该实例。 */
     fun release()
 }

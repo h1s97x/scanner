@@ -63,6 +63,14 @@ private class FakeCameraController : ScanCameraController {
         calls += "focusAt:$normalizedX,$normalizedY"
     }
 
+    override fun lockFocusAt(normalizedX: Float, normalizedY: Float) {
+        calls += "lockFocusAt:$normalizedX,$normalizedY"
+    }
+
+    override fun unlockFocus() {
+        calls += "unlockFocus"
+    }
+
     override fun release() {
         calls += "release"
         listener = null
@@ -696,6 +704,73 @@ class ScannerViewModelTest {
         controller.calls.clear()
         viewModel.focusAt(0.5f, 0.5f)
         assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun lockFocusAtClampsCoordinatesAndRequiresCamera() {
+        val viewModel = newViewModel()
+        controller.calls.clear()
+        viewModel.lockFocusAt(0.4f, 0.6f)
+        assertTrue(controller.calls.isEmpty())
+        assertFalse(viewModel.state.value.focusLocked)
+
+        bindCamera()
+        controller.calls.clear()
+        viewModel.lockFocusAt(1.4f, -0.2f)
+        assertEquals(listOf("lockFocusAt:1.0,0.0"), controller.calls)
+        assertTrue(viewModel.state.value.focusLocked)
+
+        // 展示结果时忽略锁定请求并解除已有锁定
+        controller.listener!!.onBarcodeScanned(ScanResult("x", ScanFormat.QR_CODE))
+        assertFalse(viewModel.state.value.focusLocked)
+        assertTrue(controller.calls.contains("unlockFocus"))
+        controller.calls.clear()
+        viewModel.lockFocusAt(0.5f, 0.5f)
+        assertTrue(controller.calls.isEmpty())
+        assertFalse(viewModel.state.value.focusLocked)
+    }
+
+    @Test
+    fun tapFocusReleasesLockBeforeRefocusing() {
+        val viewModel = newViewModel()
+        bindCamera()
+        controller.calls.clear()
+
+        viewModel.lockFocusAt(0.2f, 0.3f)
+        assertTrue(viewModel.state.value.focusLocked)
+        assertEquals(listOf("lockFocusAt:0.2,0.3"), controller.calls)
+
+        viewModel.focusAt(0.6f, 0.7f)
+        assertFalse(viewModel.state.value.focusLocked)
+        assertEquals(listOf("lockFocusAt:0.2,0.3", "unlockFocus", "focusAt:0.6,0.7"), controller.calls)
+
+        // 未锁定时点击不会额外调用解锁
+        controller.calls.clear()
+        viewModel.focusAt(0.1f, 0.1f)
+        assertEquals(listOf("focusAt:0.1,0.1"), controller.calls)
+    }
+
+    @Test
+    fun focusLockClearsOnCameraLostRetryAndRebind() {
+        val viewModel = newViewModel()
+        bindCamera()
+        viewModel.lockFocusAt(0.5f, 0.5f)
+        assertTrue(viewModel.state.value.focusLocked)
+
+        controller.listener!!.onCameraUnavailable("相机已断开")
+        assertFalse(viewModel.state.value.focusLocked)
+
+        controller.calls.clear()
+        viewModel.retryCamera()
+        assertEquals(listOf("setZoomRatio:1.0", "setTorch:false", "retry"), controller.calls)
+        bindCamera()
+        assertFalse(viewModel.state.value.focusLocked)
+
+        // 重新绑定相机后锁定状态重置
+        viewModel.lockFocusAt(0.4f, 0.4f)
+        assertTrue(viewModel.state.value.focusLocked)
+        bindCamera()
+        assertFalse(viewModel.state.value.focusLocked)
     }
 
     @Test

@@ -137,14 +137,17 @@ fun ScannerScreen(
         }
     }
 
-    // 点击对焦提示圈
+    // 点击对焦提示圈（锁定对焦与曝光期间保持显示，解除锁定时清除）
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
     var focusNonce by remember { mutableIntStateOf(0) }
     LaunchedEffect(focusNonce) {
         if (focusPoint != null) {
             delay(720)
-            focusPoint = null
+            if (!viewModel.state.value.focusLocked) focusPoint = null
         }
+    }
+    LaunchedEffect(state.focusLocked) {
+        if (!state.focusLocked) focusPoint = null
     }
     val focusRingAlpha by animateFloatAsState(
         targetValue = if (focusPoint != null) 1f else 0f,
@@ -195,17 +198,29 @@ fun ScannerScreen(
                 }
                 .pointerInput(gestureEnabled) {
                     if (!gestureEnabled) return@pointerInput
-                    detectTapGestures { offset ->
-                        if (size.width > 0 && size.height > 0) {
-                            viewModel.focusAt(offset.x / size.width, offset.y / size.height)
-                            focusPoint = offset
-                            focusNonce += 1
-                        }
-                    }
+                    detectTapGestures(
+                        onTap = { offset ->
+                            if (size.width > 0 && size.height > 0) {
+                                val wasLocked = viewModel.state.value.focusLocked
+                                viewModel.focusAt(offset.x / size.width, offset.y / size.height)
+                                if (!wasLocked) {
+                                    focusPoint = offset
+                                    focusNonce += 1
+                                }
+                            }
+                        },
+                        onLongPress = { offset ->
+                            if (size.width > 0 && size.height > 0) {
+                                viewModel.lockFocusAt(offset.x / size.width, offset.y / size.height)
+                                focusPoint = offset
+                                focusNonce += 1
+                            }
+                        },
+                    )
                 },
         )
 
-        // 点击对焦提示圈
+        // 点击对焦 / 长按锁定提示圈
         focusPoint?.let { point ->
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
@@ -375,7 +390,11 @@ fun ScannerScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (ready) "将二维码或条形码放入框内，即可自动识别" else "正在打开相机…",
+                        text = when {
+                            !ready -> "正在打开相机…"
+                            state.focusLocked -> "已锁定对焦与曝光，点击画面解除"
+                            else -> "将二维码或条形码放入框内，长按锁定对焦"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.9f),
                         textAlign = TextAlign.Center,
