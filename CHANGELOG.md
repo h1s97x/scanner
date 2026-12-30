@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-31
+
 ### Added
 
 - 识别成功反馈：结果出现时触发系统确认触感与短提示音（提示音初始化失败时静默忽略，不影响结果展示）。
