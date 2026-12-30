@@ -9,6 +9,8 @@ data class ScannerUiState(
     val continuousPreview: Boolean = false,
     /** 一图多码待选择的候选结果；非空时展示选择面板。 */
     val resultOptions: List<ScanResult> = emptyList(),
+    /** 连续 / 批量扫描模式在当前会话中累积的结果（按内容与码制去重）。 */
+    val batchItems: List<ScanResult> = emptyList(),
     val torchOn: Boolean = false,
     val hasFlashUnit: Boolean = false,
     val cameraReady: Boolean = false,

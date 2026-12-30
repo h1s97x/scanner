@@ -10,6 +10,7 @@ import com.zenkit.scanner.data.ImageScanOutcome
 import com.zenkit.scanner.data.ImageScanner
 import com.zenkit.scanner.domain.InMemoryScanHistoryStore
 import com.zenkit.scanner.domain.InMemoryScanSettingsStore
+import com.zenkit.scanner.domain.ScanBatch
 import com.zenkit.scanner.domain.ScanHistory
 import com.zenkit.scanner.domain.ScanHistoryStore
 import com.zenkit.scanner.domain.ScanResult
@@ -210,6 +211,12 @@ class ScannerViewModel(
         _state.update { it.copy(history = emptyList()) }
     }
 
+    /** 清空当前批量扫描会话累积的结果。 */
+    fun clearBatch() {
+        if (_state.value.batchItems.isEmpty()) return
+        _state.update { it.copy(batchItems = emptyList()) }
+    }
+
     fun updateSettings(settings: ScanSettings) {
         val normalized = settings.normalized()
         val current = _state.value.settings
@@ -221,6 +228,8 @@ class ScannerViewModel(
                 settings = normalized,
                 // 轻提示期间关闭连续扫码时转为完整结果页，避免横幅停留在不会自动关闭的状态
                 continuousPreview = if (disableContinuous) false else it.continuousPreview,
+                // 关闭连续扫码后结束当前批量会话，避免下次开启时残留旧结果
+                batchItems = if (normalized.continuousMode) it.batchItems else emptyList(),
             )
         }
         settingsStore.save(normalized)
@@ -309,6 +318,7 @@ class ScannerViewModel(
         val nextHistory = ScanHistory.prepend(_state.value.history, result)
         historyStore.save(nextHistory)
         val continuousPreview = autoResume && _state.value.settings.continuousMode
+        val batchItems = if (continuousPreview) ScanBatch.add(_state.value.batchItems, result) else _state.value.batchItems
         _state.update {
             it.copy(
                 result = result,
@@ -317,6 +327,7 @@ class ScannerViewModel(
                 torchOn = false,
                 scanningImage = false,
                 history = nextHistory,
+                batchItems = batchItems,
             )
         }
         if (continuousPreview) {

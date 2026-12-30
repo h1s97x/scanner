@@ -140,6 +140,7 @@ class ScannerViewModelTest {
         assertNull(state.cameraError)
         assertFalse(state.scanningImage)
         assertNull(state.message)
+        assertTrue(state.batchItems.isEmpty())
         assertTrue(controller.listener === viewModel)
     }
 
@@ -550,6 +551,51 @@ class ScannerViewModelTest {
         assertFalse(viewModel.state.value.continuousPreview)
         assertTrue(viewModel.state.value.torchOn)
         assertEquals(listOf("setTorch:false", "setScanningEnabled:false", "setTorch:true", "setScanningEnabled:true"), controller.calls)
+    }
+
+    @Test
+    fun continuousModeAccumulatesUniqueBatchItemsAndClearsWhenDisabled() {
+        val scheduler = ManualScheduler()
+        val viewModel = newViewModel(scheduler)
+        bindCamera(hasFlashUnit = true)
+        viewModel.updateSettings(ScanSettings(continuousMode = true))
+        val first = ScanResult("batch-1", ScanFormat.QR_CODE)
+        val second = ScanResult("batch-2", ScanFormat.CODE_128)
+        val third = ScanResult("batch-3", ScanFormat.EAN_13)
+
+        controller.listener!!.onBarcodeScanned(first)
+        assertEquals(listOf(first), viewModel.state.value.batchItems)
+        viewModel.closeResult()
+        controller.listener!!.onBarcodeScanned(second)
+        assertEquals(listOf(first, second), viewModel.state.value.batchItems)
+        viewModel.closeResult()
+
+        // 相同内容与码制不重复累积，但仍展示识别结果
+        controller.listener!!.onBarcodeScanned(first)
+        assertEquals(listOf(first, second), viewModel.state.value.batchItems)
+        assertEquals(first, viewModel.state.value.result)
+        viewModel.closeResult()
+
+        // 从历史打开记录不写入批量列表
+        viewModel.openHistory(third)
+        assertEquals(listOf(first, second), viewModel.state.value.batchItems)
+        viewModel.closeResult()
+
+        // 连续模式下相册识别结果同样累积
+        scanner.outcome = ImageScanOutcome.Found(third)
+        viewModel.scanImage("content://media/picker/30")
+        assertEquals(listOf(first, second, third), viewModel.state.value.batchItems)
+        viewModel.closeResult()
+
+        viewModel.clearBatch()
+        assertTrue(viewModel.state.value.batchItems.isEmpty())
+        viewModel.scanImage("content://media/picker/31")
+        assertEquals(listOf(third), viewModel.state.value.batchItems)
+        viewModel.closeResult()
+
+        // 关闭连续模式结束当前批量会话
+        viewModel.updateSettings(ScanSettings(continuousMode = false))
+        assertTrue(viewModel.state.value.batchItems.isEmpty())
     }
 
     @Test
