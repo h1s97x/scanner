@@ -37,11 +37,14 @@ import com.zenkit.scanner.ui.components.pressClickable
 import com.zenkit.scanner.ui.theme.LocalScannerPalette
 import com.zenkit.scanner.ui.theme.ScannerShapes
 
-/** 批量扫描结果面板：展示当前连续扫码会话累积的结果，支持点按回看与清空。 */
+/** 批量扫描结果面板：展示当前连续扫码会话累积的结果，支持快捷操作、点按回看与清空。 */
 @Composable
 fun BatchScanSheet(
     items: List<ScanResult>,
     onSelect: (ScanResult) -> Unit,
+    onCopy: (ScanResult) -> Unit,
+    onOpenLink: (ScanResult) -> Unit,
+    onShare: (ScanResult) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -199,6 +202,24 @@ fun BatchScanSheet(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    BatchQuickAction(
+                                        label = "复制",
+                                        enabled = true,
+                                        onClick = { onCopy(item) },
+                                    )
+                                    BatchQuickAction(
+                                        label = "打开链接",
+                                        enabled = item.canOpenLink,
+                                        onClick = { onOpenLink(item) },
+                                    )
+                                    BatchQuickAction(
+                                        label = "分享",
+                                        enabled = true,
+                                        onClick = { onShare(item) },
+                                    )
+                                }
                             }
                             Spacer(Modifier.width(8.dp))
                             Icon(
@@ -213,4 +234,22 @@ fun BatchScanSheet(
             }
         }
     }
+}
+
+@Composable
+private fun BatchQuickAction(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalScannerPalette.current
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (enabled) palette.accentText else palette.muted.copy(alpha = 0.55f),
+        modifier = Modifier
+            .clip(ScannerShapes.Pill)
+            .pressClickable(enabled = enabled, pressedScale = 0.94f, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
 }

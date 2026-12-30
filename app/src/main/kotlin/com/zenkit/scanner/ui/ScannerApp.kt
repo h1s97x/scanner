@@ -1,7 +1,5 @@
 package com.zenkit.scanner.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -256,14 +254,14 @@ private fun ScannerContent(
                     result = current,
                     onBack = viewModel::closeResult,
                     onCopy = {
-                        if (copyToClipboard(context, current.rawText)) {
+                        if (copyScanText(context, current.rawText)) {
                             viewModel.notify("已复制到剪贴板")
                         } else {
                             viewModel.notify("复制失败，请长按内容手动复制")
                         }
                     },
                     onCopyPassword = { password ->
-                        if (copyToClipboard(context, password)) {
+                        if (copyScanText(context, password)) {
                             viewModel.notify("已复制 Wi-Fi 密码")
                         } else {
                             viewModel.notify("复制失败，请长按内容手动复制")
@@ -288,11 +286,11 @@ private fun ScannerContent(
                         val url = current.webUrl
                         when {
                             url == null -> viewModel.notify("当前内容不是网页链接")
-                            !openLink(context, url) -> viewModel.notify("没有可用的浏览器打开此链接")
+                            !openScanUrl(context, url) -> viewModel.notify("没有可用的浏览器打开此链接")
                         }
                     },
                     onShare = {
-                        if (!shareText(context, current.shareText)) viewModel.notify("无法分享此内容")
+                        if (!shareScanText(context, current.shareText)) viewModel.notify("无法分享此内容")
                     },
                     onScanAgain = viewModel::closeResult,
                 )
@@ -522,18 +520,6 @@ private fun openAppSettings(context: Context) {
     runCatching { context.startActivity(intent) }
 }
 
-private fun copyToClipboard(context: Context, text: String): Boolean {
-    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-    return runCatching {
-        manager.setPrimaryClip(ClipData.newPlainText("扫描结果", text))
-    }.isSuccess
-}
-
-private fun openLink(context: Context, url: String): Boolean {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-    return runCatching { context.startActivity(intent) }.isSuccess
-}
-
 /** 打开系统 Wi-Fi 面板（Android 10+）或 Wi-Fi 设置页；应用无权静默连接网络。 */
 private fun openWifiSettings(context: Context): Boolean {
     val intents = buildList {
@@ -576,13 +562,4 @@ private fun sendEmail(context: Context, info: EmailInfo): Boolean {
         info.body?.let { putExtra(Intent.EXTRA_TEXT, it) }
     }
     return runCatching { context.startActivity(intent) }.isSuccess
-}
-
-private fun shareText(context: Context, text: String): Boolean {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
-    }
-    val chooser = Intent.createChooser(send, "分享扫描结果")
-    return runCatching { context.startActivity(chooser) }.isSuccess
 }

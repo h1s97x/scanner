@@ -595,6 +595,23 @@ fun ScannerScreen(
                     showBatch = false
                     viewModel.openHistory(item)
                 },
+                onCopy = { item ->
+                    if (copyScanText(context, item.rawText)) {
+                        viewModel.notify("已复制到剪贴板")
+                    } else {
+                        viewModel.notify("复制失败，请长按内容手动复制")
+                    }
+                },
+                onOpenLink = { item ->
+                    val url = item.webUrl
+                    when {
+                        url == null -> viewModel.notify("当前内容不是网页链接")
+                        !openScanUrl(context, url) -> viewModel.notify("没有可用的浏览器打开此链接")
+                    }
+                },
+                onShare = { item ->
+                    if (!shareScanText(context, item.shareText)) viewModel.notify("无法分享此内容")
+                },
                 onClear = viewModel::clearBatch,
                 onDismiss = { showBatch = false },
             )
