@@ -2,6 +2,7 @@ package com.zenkit.scanner.data
 
 import android.content.Context
 import com.zenkit.scanner.domain.ScanConfig
+import com.zenkit.scanner.domain.ScanFormat
 import com.zenkit.scanner.domain.ScanSettings
 import com.zenkit.scanner.domain.ScanSettingsStore
 
@@ -17,6 +18,7 @@ class SharedPreferencesScanSettingsStore(context: Context) : ScanSettingsStore {
         minIntervalMs = prefs.getLong(KEY_MIN_INTERVAL, ScanConfig.DEFAULT_MIN_INTERVAL_MS),
         viewfinderCrop = prefs.getFloat(KEY_VIEWFINDER_CROP, ScanConfig.DEFAULT_VIEWFINDER_CROP),
         continuousMode = prefs.getBoolean(KEY_CONTINUOUS_MODE, false),
+        enabledFormats = ScanFormat.decodeSelection(prefs.getStringSet(KEY_ENABLED_FORMATS, null)),
     ).normalized()
 
     override fun save(settings: ScanSettings) {
@@ -27,6 +29,7 @@ class SharedPreferencesScanSettingsStore(context: Context) : ScanSettingsStore {
             .putLong(KEY_MIN_INTERVAL, normalized.minIntervalMs)
             .putFloat(KEY_VIEWFINDER_CROP, normalized.viewfinderCrop)
             .putBoolean(KEY_CONTINUOUS_MODE, normalized.continuousMode)
+            .putStringSet(KEY_ENABLED_FORMATS, ScanFormat.encodeSelection(normalized.enabledFormats))
             .apply()
     }
 
@@ -37,5 +40,6 @@ class SharedPreferencesScanSettingsStore(context: Context) : ScanSettingsStore {
         const val KEY_MIN_INTERVAL = "min_interval_ms"
         const val KEY_VIEWFINDER_CROP = "viewfinder_crop"
         const val KEY_CONTINUOUS_MODE = "continuous_mode"
+        const val KEY_ENABLED_FORMATS = "enabled_formats"
     }
 }

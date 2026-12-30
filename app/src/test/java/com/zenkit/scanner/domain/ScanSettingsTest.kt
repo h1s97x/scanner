@@ -44,6 +44,23 @@ class ScanSettingsTest {
     }
 
     @Test
+    fun enabledFormatsDefaultToAllSupportedAndNormalizeInSettingsAndConfig() {
+        val settings = ScanSettings()
+        assertEquals(ScanFormat.defaultSelection, settings.enabledFormats)
+        assertEquals(ScanFormat.supported.toSet(), settings.enabledFormats)
+        assertEquals(ScanFormat.defaultSelection, settings.toScanConfig().enabledFormats)
+
+        val selected = setOf(ScanFormat.EAN_13, ScanFormat.QR_CODE, ScanFormat.UNKNOWN)
+        val filtered = ScanSettings(enabledFormats = selected).normalized()
+        assertEquals(listOf(ScanFormat.QR_CODE, ScanFormat.EAN_13), filtered.enabledFormats.toList())
+        assertEquals(filtered.enabledFormats, filtered.toScanConfig().enabledFormats)
+
+        // 空选择回退为全部码制，避免用户取消全部勾选后无法识别
+        assertEquals(ScanFormat.defaultSelection, ScanSettings(enabledFormats = emptySet()).normalized().enabledFormats)
+        assertEquals(ScanFormat.defaultSelection, ScanConfig(enabledFormats = emptySet()).normalized().enabledFormats)
+    }
+
+    @Test
     fun nonFiniteCropFallsBackToDefaultInsteadOfPropagatingNaN() {
         listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY).forEach { bad ->
             assertEquals(ScanConfig.DEFAULT_VIEWFINDER_CROP, ScanSettings(viewfinderCrop = bad).normalized().viewfinderCrop)
@@ -69,5 +86,8 @@ class ScanSettingsTest {
         assertEquals(1000L, store.load().minIntervalMs)
         assertEquals(0.4f, store.load().viewfinderCrop)
         assertFalse(store.load().continuousMode)
+
+        store.save(ScanSettings(enabledFormats = setOf(ScanFormat.CODE_128, ScanFormat.QR_CODE)))
+        assertEquals(setOf(ScanFormat.QR_CODE, ScanFormat.CODE_128), store.load().enabledFormats)
     }
 }

@@ -47,7 +47,7 @@ class CameraScanAnalyzer(
                 )
                     .rotated(image.imageInfo.rotationDegrees)
                     .centerSquare(currentConfig.viewfinderCrop)
-                val result = decoder.decode(frame)
+                val result = decoder.decode(frame, currentConfig.enabledFormats)
                 if (result != null && enabled()) onResult(result)
             }
         } catch (_: Exception) {

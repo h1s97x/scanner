@@ -2,6 +2,7 @@ package com.zenkit.scanner.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ScanFormatTest {
 
@@ -37,5 +38,30 @@ class ScanFormatTest {
         supported.forEach { format ->
             assertEquals(format, ScanFormat.fromZxing(format.name))
         }
+    }
+
+    @Test
+    fun selectionHelpersNormalizeAndRoundTripNames() {
+        val qrOnly = setOf(ScanFormat.QR_CODE)
+        assertEquals(qrOnly, ScanFormat.normalizeSelection(qrOnly))
+        assertEquals(ScanFormat.defaultSelection, ScanFormat.normalizeSelection(emptySet()))
+        assertEquals(
+            ScanFormat.defaultSelection,
+            ScanFormat.normalizeSelection(setOf(ScanFormat.UNKNOWN)),
+        )
+
+        val mixed = setOf(ScanFormat.EAN_13, ScanFormat.UNKNOWN, ScanFormat.QR_CODE)
+        val normalized = ScanFormat.normalizeSelection(mixed)
+        assertEquals(listOf(ScanFormat.QR_CODE, ScanFormat.EAN_13), normalized.toList())
+        assertEquals("QR_CODE", normalized.first().name)
+
+        val encoded = ScanFormat.encodeSelection(mixed)
+        assertEquals(setOf("QR_CODE", "EAN_13"), encoded)
+        assertEquals(normalized, ScanFormat.decodeSelection(encoded))
+        assertEquals(ScanFormat.defaultSelection, ScanFormat.decodeSelection(null))
+        assertEquals(ScanFormat.defaultSelection, ScanFormat.decodeSelection(emptySet()))
+        assertEquals(ScanFormat.defaultSelection, ScanFormat.decodeSelection(setOf("NOT_A_FORMAT")))
+        assertTrue(ScanFormat.supported.none { it == ScanFormat.UNKNOWN })
+        assertEquals(14, ScanFormat.supported.size)
     }
 }

@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import com.zenkit.scanner.domain.ScanFormat
 import com.zenkit.scanner.domain.ScanResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,12 +25,12 @@ class AndroidImageScanner(
 
     private val appContext = context.applicationContext
 
-    override suspend fun scan(uri: String): ImageScanOutcome = withContext(Dispatchers.IO) {
+    override suspend fun scan(uri: String, formats: Set<ScanFormat>): ImageScanOutcome = withContext(Dispatchers.IO) {
         try {
             val bitmap = decodeBitmap(Uri.parse(uri))
                 ?: return@withContext ImageScanOutcome.Failed("无法读取所选图片，请更换一张重试")
             try {
-                val results = decodeWithRotations(bitmap)
+                val results = decodeWithRotations(bitmap, formats)
                 when {
                     results.isEmpty() -> ImageScanOutcome.NotFound
                     results.size == 1 -> ImageScanOutcome.Found(results.first())
@@ -45,7 +46,7 @@ class AndroidImageScanner(
         }
     }
 
-    private fun decodeWithRotations(bitmap: Bitmap): List<ScanResult> {
+    private fun decodeWithRotations(bitmap: Bitmap, formats: Set<ScanFormat>): List<ScanResult> {
         val argb = if (bitmap.config == Bitmap.Config.ARGB_8888) {
             bitmap
         } else {
@@ -66,7 +67,7 @@ class AndroidImageScanner(
                         true,
                     )
                 }
-                val results = decodeBitmap(candidate)
+                val results = decodeBitmap(candidate, formats)
                 if (candidate !== argb) candidate.recycle()
                 if (results.isNotEmpty()) return results
             }
@@ -76,13 +77,13 @@ class AndroidImageScanner(
         }
     }
 
-    private fun decodeBitmap(bitmap: Bitmap): List<ScanResult> {
+    private fun decodeBitmap(bitmap: Bitmap, formats: Set<ScanFormat>): List<ScanResult> {
         val width = bitmap.width
         val height = bitmap.height
         if (width <= 0 || height <= 0) return emptyList()
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        return decoder.decodeAllRgb(pixels, width, height)
+        return decoder.decodeAllRgb(pixels, width, height, formats)
     }
 
     private fun decodeBitmap(uri: Uri): Bitmap? =

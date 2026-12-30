@@ -27,6 +27,7 @@ import kotlin.test.assertTrue
 private class FakeCameraController : ScanCameraController {
     override var listener: ScanCameraController.Listener? = null
     val calls = mutableListOf<String>()
+    var lastConfig: com.zenkit.scanner.domain.ScanConfig? = null
 
     override fun attach(owner: LifecycleOwner, view: PreviewView) {
         calls += "attach"
@@ -49,6 +50,7 @@ private class FakeCameraController : ScanCameraController {
     }
 
     override fun setScanConfig(config: com.zenkit.scanner.domain.ScanConfig) {
+        lastConfig = config
         calls += "setScanConfig:${config.frameWidth}x${config.frameHeight}/${config.minIntervalMs}/${config.viewfinderCrop}"
     }
 
@@ -93,12 +95,14 @@ private class ManualScheduler : ScanScheduler {
 
 private class FakeImageScanner : ImageScanner {
     val sources = mutableListOf<String>()
+    val receivedFormats = mutableListOf<Set<ScanFormat>>()
     var outcome: ImageScanOutcome = ImageScanOutcome.NotFound
     var gate: CompletableDeferred<ImageScanOutcome>? = null
     var error: Throwable? = null
 
-    override suspend fun scan(uri: String): ImageScanOutcome {
+    override suspend fun scan(uri: String, formats: Set<ScanFormat>): ImageScanOutcome {
         sources += uri
+        receivedFormats += formats
         gate?.let { return it.await() }
         error?.let { throw it }
         return outcome
@@ -977,5 +981,41 @@ class ScannerViewModelTest {
         controller.calls.clear()
         viewModel.resetToScanning()
         assertTrue(controller.calls.isEmpty())
+    }
+
+    @Test
+    fun formatFilterPersistsAppliesToControllerAndPassesToImageScanner() {
+        val store = InMemoryScanSettingsStore()
+        val viewModel = newViewModel(settingsStore = store)
+        val selected = setOf(ScanFormat.QR_CODE, ScanFormat.EAN_13)
+
+        viewModel.updateSettings(ScanSettings(enabledFormats = selected))
+
+        assertEquals(selected, viewModel.state.value.settings.enabledFormats)
+        assertEquals(selected, store.load().enabledFormats)
+        assertEquals(selected, controller.lastConfig?.enabledFormats)
+
+        scanner.outcome = ImageScanOutcome.Found(ScanResult("IMAGE-FILTER", ScanFormat.QR_CODE))
+        viewModel.scanImage("content://demo/image")
+        assertEquals(listOf(selected), scanner.receivedFormats)
+
+        // 保存的设置重新加载后仍保持码制选择
+        val reloaded = newViewModel(settingsStore = store)
+        assertEquals(selected, reloaded.state.value.settings.enabledFormats)
+        assertEquals(selected, controller.lastConfig?.enabledFormats)
+    }
+
+    @Test
+    fun clearingAllFormatsFallsBackToDefaultSelectionAndNotifiesController() {
+        val store = InMemoryScanSettingsStore()
+        val viewModel = newViewModel(settingsStore = store)
+        viewModel.updateSettings(ScanSettings(enabledFormats = setOf(ScanFormat.CODE_128)))
+        assertEquals(setOf(ScanFormat.CODE_128), controller.lastConfig?.enabledFormats)
+
+        viewModel.updateSettings(ScanSettings(enabledFormats = emptySet()))
+
+        assertEquals(ScanFormat.defaultSelection, viewModel.state.value.settings.enabledFormats)
+        assertEquals(ScanFormat.defaultSelection, store.load().enabledFormats)
+        assertEquals(ScanFormat.defaultSelection, controller.lastConfig?.enabledFormats)
     }
 }

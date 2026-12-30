@@ -22,29 +22,14 @@ import com.google.zxing.Result as ZxingResult
  */
 class ZxingDecoder {
 
-    private val hints: Map<DecodeHintType, Any> = mapOf(
+    private fun hintsFor(allowed: Set<ScanFormat>): Map<DecodeHintType, Any> = mapOf(
         DecodeHintType.TRY_HARDER to true,
         DecodeHintType.CHARACTER_SET to "UTF-8",
-        DecodeHintType.POSSIBLE_FORMATS to listOf(
-            BarcodeFormat.QR_CODE,
-            BarcodeFormat.AZTEC,
-            BarcodeFormat.DATA_MATRIX,
-            BarcodeFormat.PDF_417,
-            BarcodeFormat.CODE_128,
-            BarcodeFormat.CODE_39,
-            BarcodeFormat.CODE_93,
-            BarcodeFormat.EAN_13,
-            BarcodeFormat.EAN_8,
-            BarcodeFormat.UPC_A,
-            BarcodeFormat.UPC_E,
-            BarcodeFormat.ITF,
-            BarcodeFormat.CODABAR,
-            BarcodeFormat.RSS_14,
-        ),
+        DecodeHintType.POSSIBLE_FORMATS to allowed.mapNotNull(::toBarcodeFormat),
     )
 
-    /** 解码相机预览的亮度帧（通常已旋转到正向并按取景框裁切）。 */
-    fun decode(frame: LuminanceFrame): ScanResult? {
+    /** 解码相机预览的亮度帧（通常已旋转到正向并按取景框裁切），仅识别 [formats] 中的码制。 */
+    fun decode(frame: LuminanceFrame, formats: Set<ScanFormat> = ScanFormat.defaultSelection): ScanResult? {
         val source = PlanarYUVLuminanceSource(
             frame.data,
             frame.width,
@@ -55,44 +40,63 @@ class ZxingDecoder {
             frame.height,
             false,
         )
-        return decodeSource(source)
+        return decodeSource(source, formats)
     }
 
-    /** 解码相册图片的 ARGB 像素数组。 */
-    fun decodeRgb(pixels: IntArray, width: Int, height: Int): ScanResult? {
+    /** 解码相册图片的 ARGB 像素数组，仅识别 [formats] 中的码制。 */
+    fun decodeRgb(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        formats: Set<ScanFormat> = ScanFormat.defaultSelection,
+    ): ScanResult? {
         require(width > 0 && height > 0) { "图片尺寸必须为正数" }
         require(pixels.size == width * height) { "像素数量与尺寸不匹配" }
-        return decodeSource(RGBLuminanceSource(width, height, pixels))
+        return decodeSource(RGBLuminanceSource(width, height, pixels), formats)
     }
 
     /**
      * 识别一张图片中的全部条码：先尝试多码识别（通用多码 + 多二维码），
-     * 结果按「格式 + 内容」去重；多码模式无结果时回退到单码解码。
+     * 结果按「格式 + 内容」去重且仅保留 [formats] 中启用的码制；多码模式无结果时回退到单码解码。
      */
-    fun decodeAllRgb(pixels: IntArray, width: Int, height: Int): List<ScanResult> {
+    fun decodeAllRgb(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        formats: Set<ScanFormat> = ScanFormat.defaultSelection,
+    ): List<ScanResult> {
         require(width > 0 && height > 0) { "图片尺寸必须为正数" }
         require(pixels.size == width * height) { "像素数量与尺寸不匹配" }
+        val allowed = ScanFormat.normalizeSelection(formats)
+        val hints = hintsFor(allowed)
         val source = RGBLuminanceSource(width, height, pixels)
         val binarizers = listOf(HybridBinarizer(source), GlobalHistogramBinarizer(source))
         for (binarizer in binarizers) {
             val bitmap = BinaryBitmap(binarizer)
             val collected = mutableListOf<ScanResult>()
-            collectMulti(collected) {
+            collectMulti(collected, allowed) {
                 GenericMultipleBarcodeReader(MultiFormatReader().apply { setHints(hints) })
                     .decodeMultiple(bitmap, hints)
             }
-            collectMulti(collected) { QRCodeMultiReader().decodeMultiple(bitmap, hints) }
+            if (ScanFormat.QR_CODE in allowed) {
+                collectMulti(collected, allowed) { QRCodeMultiReader().decodeMultiple(bitmap, hints) }
+            }
             if (collected.isNotEmpty()) return collected
         }
-        return listOfNotNull(decodeSource(source))
+        return listOfNotNull(decodeSource(source, allowed))
     }
 
-    private fun collectMulti(target: MutableList<ScanResult>, decode: () -> Array<ZxingResult>?) {
+    private fun collectMulti(
+        target: MutableList<ScanResult>,
+        allowed: Set<ScanFormat>,
+        decode: () -> Array<ZxingResult>?,
+    ) {
         try {
             decode()?.forEach { decoded ->
                 val text = decoded.text
                 if (text.isNullOrBlank()) return@forEach
                 val candidate = ScanResult(text, ScanFormat.fromZxing(decoded.barcodeFormat?.name))
+                if (candidate.format !in allowed) return@forEach
                 if (target.none { it.rawText == candidate.rawText && it.format == candidate.format }) {
                     target += candidate
                 }
@@ -102,7 +106,9 @@ class ZxingDecoder {
         }
     }
 
-    private fun decodeSource(source: com.google.zxing.LuminanceSource): ScanResult? {
+    private fun decodeSource(source: com.google.zxing.LuminanceSource, formats: Set<ScanFormat>): ScanResult? {
+        val allowed = ScanFormat.normalizeSelection(formats)
+        val hints = hintsFor(allowed)
         // 混合二值化对光照均匀的屏幕码更稳，全局直方图作为低对比度场景兜底
         val binarizers = listOf(HybridBinarizer(source), GlobalHistogramBinarizer(source))
         for (binarizer in binarizers) {
@@ -112,10 +118,10 @@ class ZxingDecoder {
                 val decoded = reader.decodeWithState(BinaryBitmap(binarizer))
                 val text = decoded.text
                 if (!text.isNullOrBlank()) {
-                    return ScanResult(
-                        rawText = text,
-                        format = ScanFormat.fromZxing(decoded.barcodeFormat?.name),
-                    )
+                    val format = ScanFormat.fromZxing(decoded.barcodeFormat?.name)
+                    if (format in allowed) {
+                        return ScanResult(rawText = text, format = format)
+                    }
                 }
             } catch (_: ReaderException) {
                 // 当前二值化策略未识别到有效码，继续尝试下一种
@@ -124,5 +130,23 @@ class ZxingDecoder {
             }
         }
         return null
+    }
+
+    private fun toBarcodeFormat(format: ScanFormat): BarcodeFormat? = when (format) {
+        ScanFormat.QR_CODE -> BarcodeFormat.QR_CODE
+        ScanFormat.AZTEC -> BarcodeFormat.AZTEC
+        ScanFormat.DATA_MATRIX -> BarcodeFormat.DATA_MATRIX
+        ScanFormat.PDF_417 -> BarcodeFormat.PDF_417
+        ScanFormat.CODE_128 -> BarcodeFormat.CODE_128
+        ScanFormat.CODE_39 -> BarcodeFormat.CODE_39
+        ScanFormat.CODE_93 -> BarcodeFormat.CODE_93
+        ScanFormat.EAN_13 -> BarcodeFormat.EAN_13
+        ScanFormat.EAN_8 -> BarcodeFormat.EAN_8
+        ScanFormat.UPC_A -> BarcodeFormat.UPC_A
+        ScanFormat.UPC_E -> BarcodeFormat.UPC_E
+        ScanFormat.ITF -> BarcodeFormat.ITF
+        ScanFormat.CODABAR -> BarcodeFormat.CODABAR
+        ScanFormat.RSS_14 -> BarcodeFormat.RSS_14
+        ScanFormat.UNKNOWN -> null
     }
 }

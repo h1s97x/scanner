@@ -109,7 +109,7 @@ class ScannerViewModel(
         if (current.scanningImage || current.result != null || current.resultOptions.isNotEmpty()) return
         _state.update { it.copy(scanningImage = true) }
         imageJob = workScope.launch {
-            val outcome = runCatching { imageScanner.scan(uri) }
+            val outcome = runCatching { imageScanner.scan(uri, current.settings.enabledFormats) }
                 .getOrElse { ImageScanOutcome.Failed("图片识别失败，请更换一张重试") }
             when (outcome) {
                 is ImageScanOutcome.Found -> showResult(outcome.result)

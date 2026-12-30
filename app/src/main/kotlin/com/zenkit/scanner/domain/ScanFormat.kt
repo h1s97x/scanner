@@ -20,6 +20,28 @@ enum class ScanFormat(val displayName: String, val kindLabel: String) {
     ;
 
     companion object {
+        /** 可识别的码制列表（不含 UNKNOWN），顺序与界面选项一致。 */
+        val supported: List<ScanFormat> = entries.filter { it != UNKNOWN }
+
+        /** 默认启用全部支持的码制。 */
+        val defaultSelection: Set<ScanFormat> = LinkedHashSet(supported)
+
+        /** 过滤掉不支持的项并保持固定顺序；空集合回退为全部码制，避免完全无法识别。 */
+        fun normalizeSelection(formats: Set<ScanFormat>): Set<ScanFormat> {
+            val filtered = supported.filter { it in formats }
+            return LinkedHashSet(if (filtered.isEmpty()) supported else filtered)
+        }
+
+        /** 将码制选择编码为名称集合，供本机持久化使用。 */
+        fun encodeSelection(formats: Set<ScanFormat>): Set<String> =
+            normalizeSelection(formats).mapTo(LinkedHashSet()) { it.name }
+
+        /** 从持久化的名称集合还原码制选择；空值、空集合或无效名称回退为全部码制。 */
+        fun decodeSelection(names: Set<String>?): Set<ScanFormat> {
+            if (names == null) return defaultSelection
+            return normalizeSelection(supported.filter { it.name in names }.toSet())
+        }
+
         fun fromZxing(name: String?): ScanFormat =
             entries.firstOrNull { it.name == name } ?: UNKNOWN
     }

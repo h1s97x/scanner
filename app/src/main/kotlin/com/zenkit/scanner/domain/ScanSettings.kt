@@ -1,17 +1,19 @@
 package com.zenkit.scanner.domain
 
-/** 传给相机引擎的运行参数：帧分辨率、分析限频与取景裁切比例。 */
+/** 传给相机引擎的运行参数：帧分辨率、分析限频、取景裁切比例与启用的码制。 */
 data class ScanConfig(
     val frameWidth: Int = DEFAULT_FRAME_WIDTH,
     val frameHeight: Int = DEFAULT_FRAME_HEIGHT,
     val minIntervalMs: Long = DEFAULT_MIN_INTERVAL_MS,
     val viewfinderCrop: Float = DEFAULT_VIEWFINDER_CROP,
+    val enabledFormats: Set<ScanFormat> = ScanFormat.defaultSelection,
 ) {
     fun normalized(): ScanConfig = copy(
         frameWidth = frameWidth.coerceIn(480, 3840),
         frameHeight = frameHeight.coerceIn(480, 2160),
         minIntervalMs = minIntervalMs.coerceIn(80L, 1000L),
         viewfinderCrop = normalizeCrop(viewfinderCrop, DEFAULT_VIEWFINDER_CROP),
+        enabledFormats = ScanFormat.normalizeSelection(enabledFormats),
     )
 
     companion object {
@@ -31,16 +33,18 @@ data class ScanSettings(
     val minIntervalMs: Long = ScanConfig.DEFAULT_MIN_INTERVAL_MS,
     val viewfinderCrop: Float = ScanConfig.DEFAULT_VIEWFINDER_CROP,
     val continuousMode: Boolean = false,
+    val enabledFormats: Set<ScanFormat> = ScanFormat.defaultSelection,
 ) {
     fun normalized(): ScanSettings = copy(
         frameWidth = frameWidth.coerceIn(480, 3840),
         frameHeight = frameHeight.coerceIn(480, 2160),
         minIntervalMs = minIntervalMs.coerceIn(80L, 1000L),
         viewfinderCrop = normalizeCrop(viewfinderCrop, ScanConfig.DEFAULT_VIEWFINDER_CROP),
+        enabledFormats = ScanFormat.normalizeSelection(enabledFormats),
     )
 
     fun toScanConfig(): ScanConfig =
-        ScanConfig(frameWidth, frameHeight, minIntervalMs, viewfinderCrop).normalized()
+        ScanConfig(frameWidth, frameHeight, minIntervalMs, viewfinderCrop, enabledFormats).normalized()
 
     companion object {
         val FRAME_PRESETS = listOf(

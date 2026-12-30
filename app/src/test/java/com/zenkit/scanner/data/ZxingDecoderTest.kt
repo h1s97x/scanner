@@ -136,6 +136,11 @@ class ZxingDecoderTest {
         val results = decoder.decodeAllRgb(pixels, width, height)
         assertEquals(contents.toSet(), results.map { it.rawText }.toSet())
         assertTrue(results.all { it.format == ScanFormat.QR_CODE })
+        assertTrue(decoder.decodeAllRgb(pixels, width, height, setOf(ScanFormat.EAN_13)).isEmpty())
+        assertEquals(
+            contents.toSet(),
+            decoder.decodeAllRgb(pixels, width, height, setOf(ScanFormat.QR_CODE)).map { it.rawText }.toSet(),
+        )
 
         // 单码图片也走多码入口时返回唯一结果
         val (singlePixels, singleWidth, singleHeight) =
@@ -144,6 +149,28 @@ class ZxingDecoderTest {
             listOf("ONLY-ONE"),
             decoder.decodeAllRgb(singlePixels, singleWidth, singleHeight).map { it.rawText },
         )
+        assertTrue(decoder.decodeAllRgb(singlePixels, singleWidth, singleHeight, setOf(ScanFormat.CODE_128)).isEmpty())
+    }
+
+    @Test
+    fun formatSelectionRestrictsDecodedFormatsForCameraAndAlbum() {
+        val qrText = "QR-FILTER-2026"
+        val qrFrame = encode(qrText, BarcodeFormat.QR_CODE).toLuminanceFrame(scale = 2, quiet = 4)
+        assertNull(decoder.decode(qrFrame, setOf(ScanFormat.EAN_13)))
+        assertEquals(ScanFormat.QR_CODE, decoder.decode(qrFrame, setOf(ScanFormat.QR_CODE))?.format)
+
+        val barText = "6901234567892"
+        val barFrame = encode(barText, BarcodeFormat.CODE_128, width = 420, height = 160)
+            .toLuminanceFrame(scale = 2, quiet = 10)
+        assertNull(decoder.decode(barFrame, setOf(ScanFormat.QR_CODE)))
+        assertEquals(ScanFormat.CODE_128, decoder.decode(barFrame, setOf(ScanFormat.CODE_128))?.format)
+
+        val (pixels, width, height) = encode(qrText, BarcodeFormat.QR_CODE).toArgbPixels(quiet = 4)
+        assertNull(decoder.decodeRgb(pixels, width, height, setOf(ScanFormat.CODE_128)))
+        assertEquals(ScanFormat.QR_CODE, decoder.decodeRgb(pixels, width, height, setOf(ScanFormat.QR_CODE))?.format)
+
+        // 空选择自动回退为全部码制，不会出现无法识别任何码的情况
+        assertEquals(ScanFormat.QR_CODE, decoder.decode(qrFrame, emptySet())?.format)
     }
 
     @Test
