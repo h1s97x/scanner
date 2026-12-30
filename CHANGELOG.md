@@ -6,6 +6,8 @@ The format is based on Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-31
+
 ### Added
 
 - 外链确认增强：结果页与批量结果面板在打开外部链接前，会体检链接目标并展示域名与传输方式（如 `example.com · HTTPS`），对 `@` 伪装、punycode 域名、IP 直连、HTTP 明文与非标准端口给出风险提醒；各外部动作确认弹窗（打开链接、连接 Wi-Fi、保存联系人、拨号、发短信、写邮件）均标出操作目标（域名、Wi-Fi 名称、联系人 / 电话 / 短信 / 邮箱）。
