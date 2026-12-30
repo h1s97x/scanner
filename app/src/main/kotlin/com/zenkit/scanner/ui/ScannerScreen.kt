@@ -1,6 +1,8 @@
 package com.zenkit.scanner.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -77,6 +79,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zenkit.scanner.camera.ScanCameraController
+import com.zenkit.scanner.data.ScanHistoryExporter
+import com.zenkit.scanner.domain.ScanHistoryExport
+import com.zenkit.scanner.domain.ScanResult
 import com.zenkit.scanner.ui.components.PreviewColors
 import com.zenkit.scanner.ui.components.ScannerIcons
 import com.zenkit.scanner.ui.components.ScannerMotion
@@ -119,6 +124,16 @@ fun ScannerScreen(
     BackHandler(enabled = showSettings) { showSettings = false }
     BackHandler(enabled = !showSettings && showHistory) { showHistory = false }
     BackHandler(enabled = !showSettings && !showHistory && showBatch) { showBatch = false }
+
+    var pendingExport by remember { mutableStateOf<List<ScanResult>?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ScanHistoryExport.MIME_TYPE)) { uri ->
+        val items = pendingExport
+        pendingExport = null
+        if (uri != null && items != null && items.isNotEmpty()) {
+            val ok = ScanHistoryExporter.writeToUri(context, uri, items)
+            viewModel.notify(if (ok) "已导出 ${items.size} 条历史记录" else "导出失败，请重试")
+        }
+    }
 
     // 点击对焦提示圈
     var focusPoint by remember { mutableStateOf<Offset?>(null) }
@@ -543,6 +558,23 @@ fun ScannerScreen(
                 onSelect = { item ->
                     showHistory = false
                     viewModel.openHistory(item)
+                },
+                onExport = {
+                    if (state.history.isNotEmpty()) {
+                        pendingExport = state.history
+                        val launched = runCatching {
+                            exportLauncher.launch(ScanHistoryExport.fileName(System.currentTimeMillis()))
+                        }.isSuccess
+                        if (!launched) {
+                            pendingExport = null
+                            viewModel.notify("无法打开文件保存位置")
+                        }
+                    }
+                },
+                onShare = {
+                    if (!ScanHistoryExporter.shareCsv(context, state.history)) {
+                        viewModel.notify("无法分享历史记录")
+                    }
                 },
                 onClear = viewModel::clearHistory,
                 onDismiss = { showHistory = false },

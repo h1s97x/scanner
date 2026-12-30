@@ -42,6 +42,8 @@ import com.zenkit.scanner.ui.theme.ScannerShapes
 fun ScanHistorySheet(
     history: List<ScanResult>,
     onSelect: (ScanResult) -> Unit,
+    onExport: () -> Unit,
+    onShare: () -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -152,6 +154,24 @@ fun ScanHistorySheet(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text(
+                        text = "导出 CSV",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accentText,
+                        modifier = Modifier
+                            .clip(ScannerShapes.Pill)
+                            .pressClickable(pressedScale = 0.94f, onClick = onExport)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                    Text(
+                        text = "分享 CSV",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accentText,
+                        modifier = Modifier
+                            .clip(ScannerShapes.Pill)
+                            .pressClickable(pressedScale = 0.94f, onClick = onShare)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = "清空记录",
