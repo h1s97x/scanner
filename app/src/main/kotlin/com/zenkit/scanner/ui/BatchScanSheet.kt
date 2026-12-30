@@ -25,12 +25,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zenkit.scanner.domain.ScanContentRisk
 import com.zenkit.scanner.domain.ScanResult
 import com.zenkit.scanner.ui.components.ScannerIcons
 import com.zenkit.scanner.ui.components.pressClickable
@@ -50,6 +54,8 @@ fun BatchScanSheet(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalScannerPalette.current
+    // 打开外部链接前的二次确认，确认前不跳转
+    var pendingLink by remember { mutableStateOf<ScanResult?>(null) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -212,7 +218,7 @@ fun BatchScanSheet(
                                     BatchQuickAction(
                                         label = "打开链接",
                                         enabled = item.canOpenLink,
-                                        onClick = { onOpenLink(item) },
+                                        onClick = { pendingLink = item },
                                     )
                                     BatchQuickAction(
                                         label = "分享",
@@ -232,6 +238,17 @@ fun BatchScanSheet(
                     }
                 }
             }
+        }
+
+        pendingLink?.let { item ->
+            ExternalConfirmDialog(
+                prompt = ScanContentRisk.openLinkPrompt(),
+                onConfirm = {
+                    pendingLink = null
+                    onOpenLink(item)
+                },
+                onDismiss = { pendingLink = null },
+            )
         }
     }
 }

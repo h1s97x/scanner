@@ -25,6 +25,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import com.zenkit.scanner.domain.ContactActionParser
 import com.zenkit.scanner.domain.ContactInfo
 import com.zenkit.scanner.domain.EmailInfo
+import com.zenkit.scanner.domain.ExternalActionPrompt
+import com.zenkit.scanner.domain.ScanContentRisk
 import com.zenkit.scanner.domain.ScanContentType
 import com.zenkit.scanner.domain.ScanResult
 import com.zenkit.scanner.domain.SmsInfo
@@ -77,7 +83,29 @@ fun ResultScreen(
     val sms = if (contentType == ScanContentType.SMS) ContactActionParser.parseSms(result.rawText) else null
     val email = if (contentType == ScanContentType.EMAIL) ContactActionParser.parseEmail(result.rawText) else null
     val hasContentDetails = wifi != null || contact != null || phone != null || sms != null || email != null
+
+    // 外部动作（打开链接 / 连接 Wi-Fi / 保存联系人 / 拨号 / 短信 / 邮件）一律先弹确认，复制与分享不拦截
+    var pending by remember { mutableStateOf<PendingExternalAction?>(null) }
+    val askExternal: (ExternalActionPrompt, () -> Unit) -> Unit = { prompt, action ->
+        pending = PendingExternalAction(prompt, action)
+    }
+    val requestWifi = {
+        val prompt = ScanContentRisk.actionPrompt(ScanContentType.WIFI)
+        if (prompt != null) askExternal(prompt, onOpenWifiSettings)
+    }
+    val requestLink = { askExternal(ScanContentRisk.openLinkPrompt(), onOpenLink) }
+
     ScannerBackdrop(modifier = modifier) {
+        pending?.let { item ->
+            ExternalConfirmDialog(
+                prompt = item.prompt,
+                onConfirm = {
+                    pending = null
+                    item.action()
+                },
+                onDismiss = { pending = null },
+            )
+        }
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
@@ -158,6 +186,49 @@ fun ResultScreen(
                     }
 
                     Spacer(Modifier.height(14.dp))
+
+                    // 类型与风险提示
+                    RevealOnEnter(key = revealKey, index = 1, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(ScannerShapes.Control)
+                                .background(palette.surfaceAlt)
+                                .border(1.dp, palette.hairline, ScannerShapes.Control)
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.accentSoft)
+                                    .border(1.dp, palette.hairline, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = ScannerIcons.Shield,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(17.dp),
+                                    tint = palette.onAccentSoft,
+                                )
+                            }
+                            Spacer(Modifier.width(11.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "类型与风险提示 · ${contentType.label}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.text,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = ScanContentRisk.notice(contentType),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.body,
+                                )
+                            }
+                        }
+                    }
 
                     // 同一图片中的其他码
                     if (alternatives.size > 1) {
@@ -283,7 +354,7 @@ fun ResultScreen(
                             WifiDetailCard(
                                 wifi = wifi,
                                 onCopyPassword = onCopyPassword,
-                                onOpenWifiSettings = onOpenWifiSettings,
+                                onOpenWifiSettings = requestWifi,
                             )
                         }
                         Spacer(Modifier.height(12.dp))
@@ -442,42 +513,54 @@ fun ResultScreen(
                                         icon = ScannerIcons.Wifi,
                                         label = "连接 Wi-Fi",
                                         enabled = true,
-                                        onClick = onOpenWifiSettings,
+                                        onClick = requestWifi,
                                         modifier = Modifier.weight(1f),
                                     )
                                     contact != null -> ResultAction(
                                         icon = ScannerIcons.Person,
                                         label = "保存联系人",
                                         enabled = true,
-                                        onClick = { onSaveContact(contact) },
+                                        onClick = {
+                                            val prompt = ScanContentRisk.actionPrompt(ScanContentType.CONTACT)
+                                            if (prompt != null) askExternal(prompt) { onSaveContact(contact) }
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                     phone != null -> ResultAction(
                                         icon = ScannerIcons.Phone,
                                         label = "拨打",
                                         enabled = true,
-                                        onClick = { onDial(phone) },
+                                        onClick = {
+                                            val prompt = ScanContentRisk.actionPrompt(ScanContentType.PHONE)
+                                            if (prompt != null) askExternal(prompt) { onDial(phone) }
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                     sms != null -> ResultAction(
                                         icon = ScannerIcons.Message,
                                         label = "发短信",
                                         enabled = true,
-                                        onClick = { onSendSms(sms) },
+                                        onClick = {
+                                            val prompt = ScanContentRisk.actionPrompt(ScanContentType.SMS)
+                                            if (prompt != null) askExternal(prompt) { onSendSms(sms) }
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                     email != null -> ResultAction(
                                         icon = ScannerIcons.Mail,
                                         label = "写邮件",
                                         enabled = true,
-                                        onClick = { onSendEmail(email) },
+                                        onClick = {
+                                            val prompt = ScanContentRisk.actionPrompt(ScanContentType.EMAIL)
+                                            if (prompt != null) askExternal(prompt) { onSendEmail(email) }
+                                        },
                                         modifier = Modifier.weight(1f),
                                     )
                                     else -> ResultAction(
                                         icon = ScannerIcons.OpenLink,
                                         label = "打开链接",
                                         enabled = result.canOpenLink,
-                                        onClick = onOpenLink,
+                                        onClick = requestLink,
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -519,6 +602,12 @@ fun ResultScreen(
         }
     }
 }
+
+/** 待确认的外部动作：确认弹窗文案与确认后执行的动作。 */
+private data class PendingExternalAction(
+    val prompt: ExternalActionPrompt,
+    val action: () -> Unit,
+)
 
 @Composable
 private fun WifiDetailCard(
