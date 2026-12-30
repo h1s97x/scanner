@@ -106,7 +106,8 @@ class AndroidImageScanner(
         val maxSide = max(bounds.outWidth, bounds.outHeight)
         if (maxSide <= 0) return null
         var sample = 1
-        while (maxSide / (sample * 2) >= MAX_SIDE) sample *= 2
+        // 逐级翻倍采样，保证解码后的最长边不超过 MAX_SIDE，避免大图占满内存
+        while (maxSide / sample > MAX_SIDE) sample *= 2
         val options = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
