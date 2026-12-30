@@ -14,6 +14,8 @@ class ScanContentClassifierTest {
         assertEquals("http://example.com", ScanContentClassifier.httpUrl("http://example.com"))
         assertEquals("HTTPS://EXAMPLE.COM/Path", ScanContentClassifier.httpUrl("HTTPS://EXAMPLE.COM/Path"))
         assertEquals("https://例子.测试/路径", ScanContentClassifier.httpUrl("https://例子.测试/路径"))
+        assertEquals("https://www.example.com", ScanContentClassifier.httpUrl("  www.example.com  "))
+        assertEquals("https://WWW.EXAMPLE.COM/path", ScanContentClassifier.httpUrl("WWW.EXAMPLE.COM/path"))
     }
 
     @Test
@@ -25,7 +27,7 @@ class ScanContentClassifierTest {
         assertNull(ScanContentClassifier.httpUrl("https://"))
         assertNull(ScanContentClassifier.httpUrl("https:///path"))
         assertNull(ScanContentClassifier.httpUrl("https://example.com/has space"))
-        assertNull(ScanContentClassifier.httpUrl("www.example.com"))
+        assertNull(ScanContentClassifier.httpUrl("www."))
         assertNull(ScanContentClassifier.httpUrl("example.com"))
         assertNull(ScanContentClassifier.httpUrl(""))
     }
@@ -33,6 +35,7 @@ class ScanContentClassifierTest {
     @Test
     fun classifiesCommonPayloadPrefixes() {
         assertEquals(ScanContentType.WEB_LINK, ScanContentClassifier.classify("https://example.com"))
+        assertEquals(ScanContentType.WEB_LINK, ScanContentClassifier.classify("www.example.com"))
         assertEquals(ScanContentType.WIFI, ScanContentClassifier.classify("WIFI:T:WPA;S:Office;P:secret;;"))
         assertEquals(ScanContentType.CONTACT, ScanContentClassifier.classify("BEGIN:VCARD\nVERSION:3.0\nEND:VCARD"))
         assertEquals(ScanContentType.EMAIL, ScanContentClassifier.classify("mailto:hello@example.com"))
@@ -57,5 +60,10 @@ class ScanContentClassifierTest {
         assertFalse(text.canOpenLink)
         assertNull(text.webUrl)
         assertEquals("hello", text.shareText)
+
+        val www = ScanResult("www.example.com/path", ScanFormat.QR_CODE)
+        assertTrue(www.canOpenLink)
+        assertEquals("https://www.example.com/path", www.webUrl)
+        assertEquals(ScanContentType.WEB_LINK, www.contentType)
     }
 }
