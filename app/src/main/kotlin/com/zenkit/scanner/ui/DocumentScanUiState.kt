@@ -2,6 +2,7 @@ package com.zenkit.scanner.ui
 
 import com.zenkit.scanner.domain.DocumentEnhancement
 import com.zenkit.scanner.domain.DocumentPage
+import com.zenkit.scanner.domain.DocumentPdfLayout
 import com.zenkit.scanner.domain.DocumentQuad
 
 /**
@@ -18,6 +19,9 @@ data class PendingDocumentCapture(
 ) {
     val normalizedRotation: Int get() = ((rotationQuarterTurns % 4) + 4) % 4
 }
+
+/** API 26–28 保存到下载目录的回退请求：界面拉起 SAF CreateDocument 并把 [pdf] 写入用户选定的位置。 */
+class SafExportRequest(val suggestedName: String, val pdf: ByteArray)
 
 /** 文档扫描界面状态。 */
 data class DocumentScanUiState(
@@ -36,6 +40,15 @@ data class DocumentScanUiState(
     val message: String? = null,
     /** 页面 id → 缩略图 JPEG 字节；渲染完成后异步填充。 */
     val thumbnails: Map<String, ByteArray> = emptyMap(),
+    /** 导出对话框是否打开。 */
+    val showExport: Boolean = false,
+    /** 导出文件名输入框内容（可带不带 .pdf，导出时统一清洗）。 */
+    val exportName: String = "",
+    val exportLayout: DocumentPdfLayout = DocumentPdfLayout.A4,
+    /** 本次导出最近一次保存到应用目录的文件名；分享 / 外部打开复用它，改动名称或版式后失效。 */
+    val exportedFile: String? = null,
+    /** 非空时界面需要拉起 SAF CreateDocument 保存 PDF（API 26–28 下载目录回退）。 */
+    val safRequest: SafExportRequest? = null,
 ) {
     val selectedPage: DocumentPage? get() = pages.firstOrNull { it.id == selectedId } ?: pages.firstOrNull()
 

@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
         DocumentScanViewModel.factory(
             documentController,
             container.documentProcessor,
+            container.documentPdfExporter,
             container.documentSourceDir,
         )
     }

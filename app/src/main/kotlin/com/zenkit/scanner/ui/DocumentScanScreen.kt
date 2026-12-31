@@ -2,6 +2,8 @@ package com.zenkit.scanner.ui
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -34,9 +36,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -46,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -73,10 +78,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zenkit.scanner.camera.DocumentCameraController
 import com.zenkit.scanner.data.DocumentImageProcessor
+import com.zenkit.scanner.data.DocumentPdfSafWriter
+import com.zenkit.scanner.data.PDF_MIME_TYPE
 import com.zenkit.scanner.domain.DocumentEnhancement
+import com.zenkit.scanner.domain.DocumentPdfLayout
 import com.zenkit.scanner.domain.DocumentPoint
 import com.zenkit.scanner.domain.DocumentQuad
 import com.zenkit.scanner.ui.components.PreviewColors
@@ -84,6 +94,7 @@ import com.zenkit.scanner.ui.components.ScannerIcons
 import com.zenkit.scanner.ui.components.ScannerMotion
 import com.zenkit.scanner.ui.components.ScannerPillButton
 import com.zenkit.scanner.ui.components.pressClickable
+import com.zenkit.scanner.ui.theme.LocalScannerPalette
 import com.zenkit.scanner.ui.theme.ScannerShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -113,9 +124,34 @@ fun DocumentScanScreen(
         onDispose { controller.detach() }
     }
 
-    LaunchedEffect(state.message) {
+    // API 26–28 下载目录回退：SAF CreateDocument 写入 PDF 字节
+    var activeSafRequest by remember { mutableStateOf<SafExportRequest?>(null) }
+    val safLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(PDF_MIME_TYPE),
+    ) { uri ->
+        val request = activeSafRequest
+        activeSafRequest = null
+        if (request != null) {
+            val written = uri != null && DocumentPdfSafWriter.writeToUri(context, uri, request.pdf)
+            viewModel.finishSafExport(written, request.suggestedName)
+        }
+    }
+    LaunchedEffect(state.safRequest) {
+        val request = state.safRequest
+        if (request != null && activeSafRequest == null) {
+            activeSafRequest = request
+            val launched = runCatching { safLauncher.launch(request.suggestedName) }.isSuccess
+            if (!launched) {
+                activeSafRequest = null
+                viewModel.finishSafExport(false, request.suggestedName)
+            }
+        }
+    }
+
+    // 导出对话框是独立窗口，打开期间提示信息改为在对话框内展示，避免 Snackbar 被遮挡
+    LaunchedEffect(state.message, state.showExport) {
         val message = state.message
-        if (message != null) {
+        if (message != null && !state.showExport) {
             viewModel.consumeMessage()
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(message)
@@ -372,6 +408,10 @@ fun DocumentScanScreen(
                 dismissActionContentColor = Color.White.copy(alpha = 0.6f),
             )
         }
+
+        if (state.showExport) {
+            ExportPdfDialog(state = state, viewModel = viewModel)
+        }
     }
 }
 
@@ -458,6 +498,15 @@ private fun DocumentBottomPanel(
                 capturing = state.capturing,
                 onClick = viewModel::capturePage,
             )
+            if (state.pages.isNotEmpty()) {
+                ActionChip(
+                    label = "导出 PDF",
+                    enabled = !state.busy && !state.capturing,
+                    selected = true,
+                    onClick = viewModel::openExportDialog,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -534,6 +583,7 @@ private fun CircleIconButton(
 @Composable
 private fun ActionChip(
     label: String,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     selected: Boolean = false,
     danger: Boolean = false,
@@ -556,12 +606,214 @@ private fun ActionChip(
         style = MaterialTheme.typography.labelMedium,
         color = content,
         maxLines = 1,
-        modifier = Modifier
+        modifier = modifier
             .clip(ScannerShapes.Pill)
             .pressClickable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
             .background(background)
             .border(1.dp, border, ScannerShapes.Pill)
             .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun ExportPdfDialog(
+    state: DocumentScanUiState,
+    viewModel: DocumentScanViewModel,
+) {
+    val palette = LocalScannerPalette.current
+    Dialog(
+        onDismissRequest = viewModel::dismissExportDialog,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 22.dp)
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .clip(ScannerShapes.Panel)
+                .background(palette.surfaceHigh)
+                .border(1.dp, palette.hairline, ScannerShapes.Panel)
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "导出 PDF",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = palette.text,
+                    )
+                    Text(
+                        text = "共 ${state.pages.size} 页 · 重名会自动加序号",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.muted,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .pressClickable(enabled = !state.busy, pressedScale = 0.92f, onClick = viewModel::dismissExportDialog)
+                        .background(palette.surfaceAlt),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = ScannerIcons.Close,
+                        contentDescription = "关闭导出面板",
+                        modifier = Modifier.size(18.dp),
+                        tint = palette.muted,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "文件名",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.muted,
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = state.exportName,
+                onValueChange = viewModel::updateExportName,
+                singleLine = true,
+                enabled = !state.busy,
+                textStyle = MaterialTheme.typography.bodyMedium,
+                shape = ScannerShapes.Control,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "页面尺寸",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.muted,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DocumentPdfLayout.entries.forEach { layout ->
+                    ExportOptionChip(
+                        label = layout.label,
+                        selected = state.exportLayout == layout,
+                        enabled = !state.busy,
+                        onClick = { viewModel.setExportLayout(layout) },
+                    )
+                }
+            }
+            if (state.exportedFile != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "当前文件：${state.exportedFile}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.muted,
+                )
+            }
+            if (state.busy || state.message != null) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ScannerShapes.Row)
+                        .background(palette.accentSoft)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            color = palette.accent,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = if (state.busy) state.busyLabel ?: "处理中…" else state.message.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.onAccentSoft,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            ScannerPillButton(
+                text = "保存到应用目录",
+                icon = ScannerIcons.Document,
+                enabled = !state.busy,
+                onClick = viewModel::exportToAppDir,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            ScannerPillButton(
+                text = "保存到下载目录",
+                icon = ScannerIcons.Download,
+                primary = false,
+                enabled = !state.busy,
+                onClick = viewModel::exportToDownloads,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            ScannerPillButton(
+                text = "分享 PDF",
+                icon = ScannerIcons.Share,
+                primary = false,
+                enabled = !state.busy,
+                onClick = viewModel::shareExportedPdf,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            ScannerPillButton(
+                text = "用其他应用打开",
+                icon = ScannerIcons.OpenLink,
+                primary = false,
+                enabled = !state.busy,
+                onClick = viewModel::openExportedPdf,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "保存到下载目录后，documents 可在「内部存储 / Download」中检索到该 PDF。" +
+                    "「用其他应用打开」通过 FileProvider 把文件交给系统 PDF 阅读器或分享目标；" +
+                    "documents 未注册 PDF 外部打开入口。",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.muted,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "关闭",
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.accentText,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .clip(ScannerShapes.Pill)
+                    .pressClickable(enabled = !state.busy, pressedScale = 0.94f, onClick = viewModel::dismissExportDialog)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExportOptionChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalScannerPalette.current
+    val background = if (selected) palette.accent else palette.surfaceAlt
+    val content = when {
+        !enabled -> palette.muted
+        selected -> palette.onAccent
+        else -> palette.text
+    }
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = content,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(ScannerShapes.Pill)
+            .pressClickable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
+            .background(background)
+            .border(1.dp, if (selected) palette.accent else palette.hairline, ScannerShapes.Pill)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
     )
 }
 

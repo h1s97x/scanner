@@ -338,6 +338,19 @@ object ScannerIcons {
         }
     }
 
+    /** 保存 / 下载：向下箭头落入托盘底线。 */
+    val Download: ImageVector by lazy {
+        strokeIcon("Download") {
+            moveTo(12f, 4f)
+            lineTo(12f, 15f)
+            moveTo(8f, 11f)
+            lineTo(12f, 15f)
+            lineTo(16f, 11f)
+            moveTo(5f, 19.5f)
+            lineTo(19f, 19.5f)
+        }
+    }
+
     /** 文档扫描：带折角的页面 + 文字行。 */
     val Document: ImageVector by lazy {
         strokeIcon("Document") {

@@ -3,11 +3,15 @@ package com.zenkit.scanner.ui
 import androidx.camera.view.PreviewView
 import androidx.lifecycle.LifecycleOwner
 import com.zenkit.scanner.camera.DocumentCameraController
+import com.zenkit.scanner.data.DocumentPdfExporter
 import com.zenkit.scanner.data.DocumentProcessor
+import com.zenkit.scanner.data.DownloadSaveResult
 import com.zenkit.scanner.data.RenderedDocumentPage
 import com.zenkit.scanner.domain.DocumentEnhancement
+import com.zenkit.scanner.domain.DocumentFileName
 import com.zenkit.scanner.domain.DocumentPage
 import com.zenkit.scanner.domain.DocumentPageList
+import com.zenkit.scanner.domain.DocumentPdfLayout
 import com.zenkit.scanner.domain.DocumentPoint
 import com.zenkit.scanner.domain.DocumentQuad
 import kotlinx.coroutines.CoroutineScope
@@ -25,11 +29,13 @@ class DocumentScanViewModelTest {
     private class Harness {
         val controller = FakeDocumentCameraController()
         val processor = FakeDocumentProcessor()
+        val exporter = FakeDocumentPdfExporter()
         val deleted = mutableListOf<String>()
         private var now = 1000L
         val vm = DocumentScanViewModel(
             controller = controller,
             processor = processor,
+            exporter = exporter,
             ioDispatcher = Dispatchers.Unconfined,
             clock = { now },
             fileDeleter = { path -> deleted += path },
@@ -476,6 +482,246 @@ class DocumentScanViewModelTest {
         assertNull(h.vm.state.value.pending)
     }
 
+    @Test
+    fun openExportDialogRequiresAtLeastOnePage() {
+        val h = Harness()
+        h.bind()
+        h.vm.openExportDialog()
+        val state = h.vm.state.value
+        assertFalse(state.showExport)
+        assertEquals("请先拍摄至少一页文档", state.message)
+    }
+
+    @Test
+    fun openExportDialogPreparesDefaults() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        val state = h.vm.state.value
+        assertTrue(state.showExport)
+        assertTrue(state.exportName.startsWith("扫描文档_"))
+        assertTrue(state.exportName.endsWith(".pdf"))
+        assertEquals(DocumentPdfLayout.A4, state.exportLayout)
+        assertNull(state.exportedFile)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun exportToAppDirSavesSanitizedUniqueNameAndCachesFile() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.vm.updateExportName("合同: 2026/终版")
+        h.exporter.appStorageExisting = listOf("合同_ 2026_终版.pdf")
+        h.vm.exportToAppDir()
+
+        val state = h.vm.state.value
+        assertFalse(state.busy)
+        assertNull(state.busyLabel)
+        assertEquals(listOf("合同: 2026/终版"), h.exporter.appNames)
+        assertEquals(1, h.exporter.lastPageCount)
+        assertEquals(DocumentPdfLayout.A4, h.exporter.lastLayout)
+        assertEquals("已保存到应用目录：合同_ 2026_终版 (1).pdf", state.message)
+        assertEquals("合同_ 2026_终版 (1).pdf", state.exportedFile)
+
+        h.vm.updateExportName("新名字")
+        assertNull(h.vm.state.value.exportedFile)
+        assertEquals("新名字", h.vm.state.value.exportName)
+
+        h.vm.exportToAppDir()
+        assertEquals("新名字.pdf", h.vm.state.value.exportedFile)
+        h.vm.setExportLayout(DocumentPdfLayout.IMAGE_RATIO)
+        assertNull(h.vm.state.value.exportedFile)
+        assertEquals(DocumentPdfLayout.IMAGE_RATIO, h.vm.state.value.exportLayout)
+    }
+
+    @Test
+    fun exportToAppDirFailureNotifies() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.exporter.failAppStorage = true
+        h.vm.exportToAppDir()
+        val state = h.vm.state.value
+        assertFalse(state.busy)
+        assertNull(state.exportedFile)
+        assertEquals("PDF 生成失败，请重试", state.message)
+    }
+
+    @Test
+    fun exportToDownloadsSavedNotifiesFinalName() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.vm.updateExportName("报告")
+        h.vm.setExportLayout(DocumentPdfLayout.IMAGE_RATIO)
+        h.exporter.downloadResult = DownloadSaveResult.Saved("报告 (1).pdf")
+        h.vm.exportToDownloads()
+
+        val state = h.vm.state.value
+        assertFalse(state.busy)
+        assertNull(state.safRequest)
+        assertEquals(listOf("报告"), h.exporter.downloadNames)
+        assertEquals(DocumentPdfLayout.IMAGE_RATIO, h.exporter.lastLayout)
+        assertEquals("已保存到下载目录：报告 (1).pdf", state.message)
+    }
+
+    @Test
+    fun exportToDownloadsFailedNotifies() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.exporter.downloadResult = DownloadSaveResult.Failed
+        h.vm.exportToDownloads()
+        val state = h.vm.state.value
+        assertFalse(state.busy)
+        assertNull(state.safRequest)
+        assertEquals("保存到下载目录失败，请重试", state.message)
+    }
+
+    @Test
+    fun exportToDownloadsNeedsSafBuildsRequestAndFinishes() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.vm.updateExportName("报告")
+        h.exporter.downloadResult = DownloadSaveResult.NeedsSaf
+        h.exporter.buildPdfResult = byteArrayOf(4, 5, 6)
+        h.vm.exportToDownloads()
+
+        var state = h.vm.state.value
+        assertFalse(state.busy)
+        val request = assertNotNull(state.safRequest)
+        assertEquals("报告.pdf", request.suggestedName)
+        assertContentEquals(byteArrayOf(4, 5, 6), request.pdf)
+
+        h.vm.finishSafExport(success = true, fileName = "报告")
+        state = h.vm.state.value
+        assertNull(state.safRequest)
+        assertEquals("已保存：报告.pdf", state.message)
+
+        h.vm.exportToDownloads()
+        assertNotNull(h.vm.state.value.safRequest)
+        h.vm.finishSafExport(success = false, fileName = "报告.pdf")
+        state = h.vm.state.value
+        assertNull(state.safRequest)
+        assertEquals("已取消保存或保存失败", state.message)
+    }
+
+    @Test
+    fun exportToDownloadsNeedsSafFailsWhenPdfBlank() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.exporter.downloadResult = DownloadSaveResult.NeedsSaf
+        h.exporter.buildPdfResult = null
+        h.vm.exportToDownloads()
+        val state = h.vm.state.value
+        assertNull(state.safRequest)
+        assertFalse(state.busy)
+        assertEquals("PDF 生成失败，请重试", state.message)
+    }
+
+    @Test
+    fun shareExportedPdfExportsOnceThenReusesCachedFile() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.addCapturedPage("/scans/b.jpg")
+        h.vm.openExportDialog()
+        h.vm.updateExportName("我的文档")
+        h.exporter.appStorageResult = "我的文档.pdf"
+        h.exporter.shareResult = true
+
+        h.vm.shareExportedPdf()
+        var state = h.vm.state.value
+        assertFalse(state.busy)
+        assertEquals(1, h.exporter.appNames.size)
+        assertEquals(2, h.exporter.lastPageCount)
+        assertEquals(listOf("我的文档.pdf"), h.exporter.sharedNames)
+        assertEquals("我的文档.pdf", state.exportedFile)
+        assertEquals("已打开系统分享：我的文档.pdf", state.message)
+
+        h.vm.shareExportedPdf()
+        assertEquals(1, h.exporter.appNames.size)
+        assertEquals(listOf("我的文档.pdf", "我的文档.pdf"), h.exporter.sharedNames)
+        assertEquals("已打开系统分享：我的文档.pdf", h.vm.state.value.message)
+    }
+
+    @Test
+    fun shareExportedPdfReportsFailures() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.exporter.appStorageResult = "a.pdf"
+        h.exporter.shareResult = false
+        h.vm.shareExportedPdf()
+        assertEquals("无法打开分享面板，请重试", h.vm.state.value.message)
+
+        h.vm.updateExportName("b")
+        h.exporter.failAppStorage = true
+        h.exporter.shareResult = true
+        h.vm.shareExportedPdf()
+        val state = h.vm.state.value
+        assertEquals("PDF 生成失败，请重试", state.message)
+        assertEquals(1, h.exporter.sharedNames.size)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun openExportedPdfSuccessAndFailure() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.exporter.appStorageResult = "a.pdf"
+        h.exporter.openResult = true
+        h.vm.openExportedPdf()
+        var state = h.vm.state.value
+        assertEquals(listOf("a.pdf"), h.exporter.openedNames)
+        assertEquals("a.pdf", state.exportedFile)
+        assertEquals("已交给外部应用打开：a.pdf", state.message)
+        assertFalse(state.busy)
+
+        h.vm.updateExportName("b")
+        h.exporter.appStorageResult = "b.pdf"
+        h.exporter.openResult = false
+        h.vm.openExportedPdf()
+        state = h.vm.state.value
+        assertEquals(listOf("a.pdf", "b.pdf"), h.exporter.openedNames)
+        assertEquals("没有可用于打开 PDF 的应用，可保存到下载目录后在 documents 中查看", state.message)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun dismissExportDialogBlockedWhileBusyAndClearsMessage() {
+        val h = Harness()
+        h.bind()
+        h.addCapturedPage("/scans/a.jpg")
+        h.vm.openExportDialog()
+        h.exporter.onSave = { h.vm.dismissExportDialog() }
+        h.vm.exportToAppDir()
+        var state = h.vm.state.value
+        assertTrue(state.showExport)
+        val saved = assertNotNull(state.exportedFile)
+        assertTrue(saved.endsWith(".pdf"))
+        assertEquals("已保存到应用目录：$saved", state.message)
+        assertEquals(DocumentPdfLayout.A4, h.exporter.lastLayout)
+
+        h.vm.dismissExportDialog()
+        state = h.vm.state.value
+        assertFalse(state.showExport)
+        assertNull(state.message)
+    }
+
     private class FakeDocumentCameraController : DocumentCameraController {
         override var listener: DocumentCameraController.Listener? = null
         var captureCount = 0
@@ -539,5 +785,62 @@ class DocumentScanViewModelTest {
 
         override fun detectCorners(sourcePath: String): DocumentQuad? =
             if (detectByPath.containsKey(sourcePath)) detectByPath[sourcePath] else detectResult
+    }
+
+    private class FakeDocumentPdfExporter : DocumentPdfExporter {
+        var appStorageResult: String? = null
+        var appStorageExisting: List<String> = emptyList()
+        var failAppStorage = false
+        var downloadResult: DownloadSaveResult = DownloadSaveResult.Failed
+        var buildPdfResult: ByteArray? = byteArrayOf(7, 8, 9)
+        var shareResult = false
+        var openResult = false
+        var onSave: (() -> Unit)? = null
+        val appNames = mutableListOf<String>()
+        val downloadNames = mutableListOf<String>()
+        val sharedNames = mutableListOf<String>()
+        val openedNames = mutableListOf<String>()
+        var lastLayout: DocumentPdfLayout? = null
+        var lastPageCount = 0
+
+        override fun buildPdf(pages: List<DocumentPage>, layout: DocumentPdfLayout): ByteArray? {
+            lastLayout = layout
+            lastPageCount = pages.size
+            return buildPdfResult
+        }
+
+        override fun saveToAppStorage(
+            desiredName: String,
+            pages: List<DocumentPage>,
+            layout: DocumentPdfLayout,
+        ): String? {
+            onSave?.invoke()
+            lastLayout = layout
+            lastPageCount = pages.size
+            appNames += desiredName
+            if (failAppStorage) return null
+            return appStorageResult ?: DocumentFileName.uniqueName(desiredName, appStorageExisting)
+        }
+
+        override fun saveToDownloads(
+            desiredName: String,
+            pages: List<DocumentPage>,
+            layout: DocumentPdfLayout,
+        ): DownloadSaveResult {
+            lastLayout = layout
+            lastPageCount = pages.size
+            downloadNames += desiredName
+            return downloadResult
+        }
+
+        override fun share(fileName: String): Boolean {
+            sharedNames += fileName
+            return shareResult
+        }
+
+        override fun open(fileName: String): Boolean {
+            openedNames += fileName
+            return openResult
+        }
     }
 }

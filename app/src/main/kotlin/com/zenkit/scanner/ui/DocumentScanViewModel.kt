@@ -5,10 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.scanner.camera.DocumentCameraController
+import com.zenkit.scanner.data.DocumentPdfExporter
 import com.zenkit.scanner.data.DocumentProcessor
+import com.zenkit.scanner.data.DownloadSaveResult
 import com.zenkit.scanner.domain.DocumentEnhancement
+import com.zenkit.scanner.domain.DocumentFileName
 import com.zenkit.scanner.domain.DocumentPage
 import com.zenkit.scanner.domain.DocumentPageList
+import com.zenkit.scanner.domain.DocumentPdfLayout
 import com.zenkit.scanner.domain.DocumentPoint
 import com.zenkit.scanner.domain.DocumentQuad
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,6 +36,7 @@ import java.io.File
 class DocumentScanViewModel(
     private val controller: DocumentCameraController,
     private val processor: DocumentProcessor,
+    private val exporter: DocumentPdfExporter,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val fileDeleter: (String) -> Unit = { path ->
@@ -388,6 +393,162 @@ class DocumentScanViewModel(
         }
     }
 
+    // ---------- PDF 导出、分享与外部打开 ----------
+
+    fun openExportDialog() {
+        val current = _state.value
+        if (current.busy || current.pending != null) return
+        if (current.pages.isEmpty()) {
+            notify("请先拍摄至少一页文档")
+            return
+        }
+        _state.update {
+            it.copy(
+                showExport = true,
+                exportName = DocumentFileName.defaultName(clock()),
+                exportLayout = DocumentPdfLayout.A4,
+                exportedFile = null,
+                message = null,
+                safRequest = null,
+            )
+        }
+    }
+
+    fun dismissExportDialog() {
+        if (_state.value.busy) return
+        _state.update { it.copy(showExport = false, message = null) }
+    }
+
+    fun updateExportName(name: String) {
+        _state.update { it.copy(exportName = name, exportedFile = null) }
+    }
+
+    fun setExportLayout(layout: DocumentPdfLayout) {
+        _state.update { it.copy(exportLayout = layout, exportedFile = null) }
+    }
+
+    /** 生成 PDF 保存到应用目录；文件名按输入清洗并自动规避重名。 */
+    fun exportToAppDir() {
+        if (!beginExport("正在生成 PDF…")) return
+        val snapshot = exportSnapshot() ?: return
+        workScope.launch {
+            val saved = withContext(ioDispatcher) {
+                exporter.saveToAppStorage(snapshot.name, snapshot.pages, snapshot.layout)
+            }
+            _state.update { it.copy(busy = false, busyLabel = null, exportedFile = saved ?: it.exportedFile) }
+            notify(if (saved == null) "PDF 生成失败，请重试" else "已保存到应用目录：$saved")
+        }
+    }
+
+    /** 保存到系统下载目录；API 29+ 直接写入，低版本通过 [SafExportRequest] 交给界面走 SAF。 */
+    fun exportToDownloads() {
+        if (!beginExport("正在生成 PDF…")) return
+        val snapshot = exportSnapshot() ?: return
+        workScope.launch {
+            val result = withContext(ioDispatcher) {
+                exporter.saveToDownloads(snapshot.name, snapshot.pages, snapshot.layout)
+            }
+            when (result) {
+                is DownloadSaveResult.Saved -> {
+                    _state.update { it.copy(busy = false, busyLabel = null) }
+                    notify("已保存到下载目录：${result.name}")
+                }
+                DownloadSaveResult.NeedsSaf -> {
+                    val pdf = withContext(ioDispatcher) { exporter.buildPdf(snapshot.pages, snapshot.layout) }
+                    _state.update { it.copy(busy = false, busyLabel = null) }
+                    if (pdf == null || pdf.isEmpty()) {
+                        notify("PDF 生成失败，请重试")
+                    } else {
+                        val suggested = DocumentFileName.ensurePdfName(snapshot.name)
+                        _state.update { it.copy(safRequest = SafExportRequest(suggested, pdf)) }
+                    }
+                }
+                DownloadSaveResult.Failed -> {
+                    _state.update { it.copy(busy = false, busyLabel = null) }
+                    notify("保存到下载目录失败，请重试")
+                }
+            }
+        }
+    }
+
+    /** SAF 保存回调：界面在用户选好位置并写完字节后调用。 */
+    fun finishSafExport(success: Boolean, fileName: String) {
+        _state.update { it.copy(safRequest = null) }
+        notify(if (success) "已保存：${DocumentFileName.ensurePdfName(fileName)}" else "已取消保存或保存失败")
+    }
+
+    /** 分享 PDF：优先复用已导出到应用目录的文件，没有则先导出。 */
+    fun shareExportedPdf() {
+        if (!beginExport("正在准备分享…")) return
+        val snapshot = exportSnapshot() ?: return
+        val existing = _state.value.exportedFile
+        workScope.launch {
+            val fileName = existing ?: withContext(ioDispatcher) {
+                exporter.saveToAppStorage(snapshot.name, snapshot.pages, snapshot.layout)
+            }
+            if (fileName == null) {
+                _state.update { it.copy(busy = false, busyLabel = null) }
+                notify("PDF 生成失败，请重试")
+                return@launch
+            }
+            _state.update { it.copy(exportedFile = fileName) }
+            val opened = withContext(ioDispatcher) { exporter.share(fileName) }
+            _state.update { it.copy(busy = false, busyLabel = null) }
+            notify(if (opened) "已打开系统分享：$fileName" else "无法打开分享面板，请重试")
+        }
+    }
+
+    /** 用外部应用打开 PDF（FileProvider + ACTION_VIEW + application/pdf）。 */
+    fun openExportedPdf() {
+        if (!beginExport("正在准备打开…")) return
+        val snapshot = exportSnapshot() ?: return
+        val existing = _state.value.exportedFile
+        workScope.launch {
+            val fileName = existing ?: withContext(ioDispatcher) {
+                exporter.saveToAppStorage(snapshot.name, snapshot.pages, snapshot.layout)
+            }
+            if (fileName == null) {
+                _state.update { it.copy(busy = false, busyLabel = null) }
+                notify("PDF 生成失败，请重试")
+                return@launch
+            }
+            _state.update { it.copy(exportedFile = fileName) }
+            val opened = withContext(ioDispatcher) { exporter.open(fileName) }
+            _state.update { it.copy(busy = false, busyLabel = null) }
+            notify(
+                if (opened) {
+                    "已交给外部应用打开：$fileName"
+                } else {
+                    "没有可用于打开 PDF 的应用，可保存到下载目录后在 documents 中查看"
+                },
+            )
+        }
+    }
+
+    private fun beginExport(label: String): Boolean {
+        val current = _state.value
+        if (current.busy || current.pending != null) return false
+        if (current.pages.isEmpty()) {
+            notify("请先拍摄至少一页文档")
+            return false
+        }
+        _state.update { it.copy(busy = true, busyLabel = label) }
+        return true
+    }
+
+    private fun exportSnapshot(): ExportSnapshot? {
+        val current = _state.value
+        if (current.pages.isEmpty()) return null
+        val name = current.exportName.ifBlank { DocumentFileName.defaultName(clock()) }
+        return ExportSnapshot(name = name, pages = current.pages, layout = current.exportLayout)
+    }
+
+    private class ExportSnapshot(
+        val name: String,
+        val pages: List<DocumentPage>,
+        val layout: DocumentPdfLayout,
+    )
+
     // ---------- 提示 ----------
 
     fun notify(message: String) {
@@ -437,9 +598,10 @@ class DocumentScanViewModel(
         fun factory(
             controller: DocumentCameraController,
             processor: DocumentProcessor,
+            exporter: DocumentPdfExporter,
             sourceDir: File? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { DocumentScanViewModel(controller, processor, sourceDir = sourceDir) }
+            initializer { DocumentScanViewModel(controller, processor, exporter, sourceDir = sourceDir) }
         }
     }
 }

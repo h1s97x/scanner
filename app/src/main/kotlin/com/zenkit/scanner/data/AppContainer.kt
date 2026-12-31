@@ -27,4 +27,7 @@ class AppContainer(context: Context) {
     }
     val documentProcessor: DocumentProcessor = DocumentImageProcessor
     val documentSourceDir: File by lazy { File(appContext.filesDir, DOCUMENT_SCAN_DIR) }
+    val documentPdfExporter: DocumentPdfExporter by lazy {
+        AndroidDocumentPdfExporter(appContext, documentProcessor)
+    }
 }
