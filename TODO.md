@@ -54,6 +54,13 @@
 - [x] 从系统分享面板接收图片直接识别（支持 `ACTION_SEND` 单图与 `ACTION_SEND_MULTIPLE` 多图批量，多图去重后直接批量识别，单次最多 20 张）。
 - [x] 桌面快捷方式 / 小组件（长按快捷方式与 2x1 桌面小组件，支持直达相册识图）。
 
+## 工程化与 CI
+
+- [x] CNB 流水线补齐：`main.push` 的 `build-and-test` 与新增的 `main.pull_request` 的 `pull-request-check` 均运行 `:app:testDebugUnitTest`、`:app:assembleDebug`、`:app:ktlintCheck`、`:app:koverXmlReportDebug`、`:app:koverVerifyDebug`；PR 作业不引用密钥、不同步 GitHub，`sync-to-github` 仍只在 `main.push` 执行。
+- [x] Kover 行覆盖率门槛：`app/build.gradle.kts` 为 debug 变体配置 `minBound(21)`（基线 25.68%，1620 / 6309 行，留约 4.7 个百分点余量），`:app:koverVerifyDebug` 纳入 CI。
+- [x] README 新增「CI 与覆盖率」章节，`docs/ENGINEERING.md` 同步 CI 命令、覆盖率门槛与基线数据。
+- [ ] 在 CNB 服务端实际触发验证：下一次推送 `main` 的 `build-and-test`（含 Kover 报告与门槛）与 `sync-to-github`，以及向 `main` 提 PR 时的 `pull-request-check`（确认不引用密钥、不同步 GitHub，且 Docker 镜像内能正常解析并运行 Kover 0.9.11 与覆盖率门槛）。
+
 ## 待验证
 
 详细验收步骤、测试素材与预期结果见 [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md)（建议按 12 个场景逐项勾选）。
