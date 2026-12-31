@@ -104,6 +104,7 @@ fun ScannerScreen(
     viewModel: ScannerViewModel,
     onPickImage: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDocumentScan: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -424,7 +425,7 @@ fun ScannerScreen(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(
-                    horizontal = if (compact) 64.dp else 44.dp,
+                    horizontal = if (compact) 18.dp else 26.dp,
                     vertical = if (compact) 12.dp else 30.dp,
                 ),
         ) {
@@ -472,6 +473,14 @@ fun ScannerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                RoundControl(
+                    icon = ScannerIcons.Document,
+                    label = "文档扫描",
+                    active = false,
+                    enabled = controlsEnabled,
+                    compact = compact,
+                    onClick = onOpenDocumentScan,
+                )
                 RoundControl(
                     icon = ScannerIcons.Album,
                     label = "相册",

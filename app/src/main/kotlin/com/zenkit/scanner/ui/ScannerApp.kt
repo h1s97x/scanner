@@ -75,6 +75,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zenkit.scanner.camera.DocumentCameraController
 import com.zenkit.scanner.camera.ScanCameraController
 import com.zenkit.scanner.domain.ContactInfo
 import com.zenkit.scanner.domain.EmailInfo
@@ -98,12 +99,16 @@ import com.zenkit.scanner.ui.theme.ScannerTheme
 fun ScannerApp(
     viewModel: ScannerViewModel,
     controller: ScanCameraController,
+    documentViewModel: DocumentScanViewModel,
+    documentController: DocumentCameraController,
     pickImageRequest: Int = 0,
 ) {
     ScannerTheme {
         ScannerContent(
             viewModel = viewModel,
             controller = controller,
+            documentViewModel = documentViewModel,
+            documentController = documentController,
             pickImageRequest = pickImageRequest,
         )
     }
@@ -113,14 +118,18 @@ fun ScannerApp(
 private fun ScannerContent(
     viewModel: ScannerViewModel,
     controller: ScanCameraController,
+    documentViewModel: DocumentScanViewModel,
+    documentController: DocumentCameraController,
     pickImageRequest: Int = 0,
 ) {
     val palette = LocalScannerPalette.current
     val context = LocalContext.current
     val compactHeight = LocalConfiguration.current.screenHeightDp < 520
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val documentState by documentViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = rememberScannerHaptics()
+    var documentMode by remember { mutableStateOf(false) }
 
     var grants by remember { mutableStateOf(readGrants(context)) }
     var denied by remember { mutableStateOf(false) }
@@ -243,18 +252,26 @@ private fun ScannerContent(
                     onOpenSettings = { openAppSettings(context) },
                     onPickImage = { launchImagePicker() },
                 )
+            } else if (documentMode) {
+                DocumentScanScreen(
+                    state = documentState,
+                    controller = documentController,
+                    viewModel = documentViewModel,
+                    onBack = { documentMode = false },
+                )
             } else {
                 ScannerScreen(
                     state = state,
                     controller = controller,
                     viewModel = viewModel,
                     onPickImage = { launchImagePicker() },
+                    onOpenDocumentScan = { documentMode = true },
                 )
             }
         }
 
         AnimatedVisibility(
-            visible = result != null && !state.continuousPreview,
+            visible = result != null && !state.continuousPreview && !documentMode,
             enter = fadeIn(tween(220, easing = ScannerMotion.StandardEasing)) +
                 slideInVertically(tween(340, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 12 },
             exit = fadeOut(tween(180, easing = ScannerMotion.StandardEasing)) +
@@ -314,7 +331,7 @@ private fun ScannerContent(
 
         // 连续扫码模式：轻提示，不遮挡取景，定时自动回到扫描
         AnimatedVisibility(
-            visible = result != null && state.continuousPreview,
+            visible = result != null && state.continuousPreview && !documentMode,
             enter = fadeIn(tween(180, easing = ScannerMotion.StandardEasing)) +
                 slideInVertically(tween(300, easing = ScannerMotion.EmphasizedEasing)) { full -> full / 4 },
             exit = fadeOut(tween(140, easing = ScannerMotion.StandardEasing)) +
@@ -340,7 +357,7 @@ private fun ScannerContent(
 
         // 一图多码：从候选结果中选择一条查看
         AnimatedVisibility(
-            visible = state.resultOptions.isNotEmpty(),
+            visible = state.resultOptions.isNotEmpty() && !documentMode,
             enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)),
             exit = fadeOut(tween(ScannerMotion.FAST_MS, easing = ScannerMotion.StandardEasing)),
             modifier = Modifier.fillMaxSize(),
@@ -354,7 +371,7 @@ private fun ScannerContent(
 
         // 多图识别结果：按图片分组展示，点选任意结果查看
         AnimatedVisibility(
-            visible = state.imageScanGroups.isNotEmpty(),
+            visible = state.imageScanGroups.isNotEmpty() && !documentMode,
             enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)),
             exit = fadeOut(tween(ScannerMotion.FAST_MS, easing = ScannerMotion.StandardEasing)),
             modifier = Modifier.fillMaxSize(),
@@ -367,7 +384,7 @@ private fun ScannerContent(
         }
 
         AnimatedVisibility(
-            visible = state.scanningImage,
+            visible = state.scanningImage && !documentMode,
             enter = fadeIn(tween(200, easing = ScannerMotion.StandardEasing)),
             exit = fadeOut(tween(ScannerMotion.FAST_MS)),
             modifier = Modifier.fillMaxSize(),
@@ -465,21 +482,23 @@ private fun ScannerContent(
             }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = snackbarBottom),
-        ) { data ->
-            Snackbar(
-                snackbarData = data,
-                shape = ScannerShapes.Snackbar,
-                containerColor = palette.snackbar,
-                contentColor = palette.onSnackbar,
-                actionColor = palette.snackbarAction,
-                dismissActionContentColor = palette.muted,
-            )
+        if (!documentMode) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = snackbarBottom),
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = ScannerShapes.Snackbar,
+                    containerColor = palette.snackbar,
+                    contentColor = palette.onSnackbar,
+                    actionColor = palette.snackbarAction,
+                    dismissActionContentColor = palette.muted,
+                )
+            }
         }
     }
 }

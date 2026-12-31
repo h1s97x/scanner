@@ -8,7 +8,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.mutableIntStateOf
+import com.zenkit.scanner.camera.DocumentCameraController
 import com.zenkit.scanner.camera.ScanCameraController
+import com.zenkit.scanner.ui.DocumentScanViewModel
 import com.zenkit.scanner.ui.ScannerApp
 import com.zenkit.scanner.ui.ScannerViewModel
 
@@ -30,6 +32,16 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private val documentController: DocumentCameraController get() = container.documentCameraController
+
+    private val documentViewModel: DocumentScanViewModel by viewModels {
+        DocumentScanViewModel.factory(
+            documentController,
+            container.documentProcessor,
+            container.documentSourceDir,
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -41,6 +53,8 @@ class MainActivity : ComponentActivity() {
             ScannerApp(
                 viewModel = viewModel,
                 controller = controller,
+                documentViewModel = documentViewModel,
+                documentController = documentController,
                 pickImageRequest = pickImageRequests.intValue,
             )
         }

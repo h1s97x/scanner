@@ -337,4 +337,23 @@ object ScannerIcons {
             lineTo(14.4f, 9.2f)
         }
     }
+
+    /** 文档扫描：带折角的页面 + 文字行。 */
+    val Document: ImageVector by lazy {
+        strokeIcon("Document") {
+            moveTo(6f, 3.5f)
+            lineTo(14f, 3.5f)
+            lineTo(19f, 8.5f)
+            lineTo(19f, 20.5f)
+            lineTo(6f, 20.5f)
+            close()
+            moveTo(14f, 3.5f)
+            lineTo(14f, 8.5f)
+            lineTo(19f, 8.5f)
+            moveTo(9f, 12.5f)
+            lineTo(16f, 12.5f)
+            moveTo(9f, 16f)
+            lineTo(14f, 16f)
+        }
+    }
 }
